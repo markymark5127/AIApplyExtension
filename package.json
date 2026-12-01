@@ -1,0 +1,14 @@
+{
+  "name": "ai-apply-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension that autofills job applications, tailors your resume, and writes cover letters with AI.",
+  "scripts": {
+    "test": "node test/e2e.mjs",
+    "zip": "zip -r ai-apply-extension.zip manifest.json icons lib src -x '*.DS_Store'"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  },
+  "license": "MIT"
+}

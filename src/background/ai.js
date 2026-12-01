@@ -1,0 +1,178 @@
+// Provider-agnostic LLM client + prompts. Runs in the extension service worker.
+import "../shared/defaults.js";
+
+const { DEFAULT_MODELS } = globalThis.AIApplyDefaults;
+
+export async function callAI(settings, { system, prompt, maxTokens = 2000, json = true }) {
+  const provider = settings.provider || "anthropic";
+  const model = settings.model || DEFAULT_MODELS[provider];
+  if (provider !== "openai-compatible" && !settings.apiKey) {
+    throw new Error("No API key set. Open AI Apply settings and add your API key.");
+  }
+
+  if (provider === "anthropic") {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": settings.apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        system,
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${data?.error?.message || res.statusText}`);
+    return (data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  }
+
+  // OpenAI and OpenAI-compatible servers (Ollama, LM Studio, OpenRouter, Groq, ...)
+  const base = (provider === "openai" ? "https://api.openai.com/v1" : settings.baseUrl || "http://localhost:11434/v1").replace(/\/+$/, "");
+  const body = {
+    model,
+    max_tokens: maxTokens,
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: prompt },
+    ],
+  };
+  if (json && provider === "openai") body.response_format = { type: "json_object" };
+  const headers = { "content-type": "application/json" };
+  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
+  const res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`AI API error ${res.status}: ${data?.error?.message || res.statusText}`);
+  return data.choices?.[0]?.message?.content || "";
+}
+
+export function parseJSON(text) {
+  let t = String(text || "").trim();
+  t = t.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "");
+  try {
+    return JSON.parse(t);
+  } catch {
+    const start = t.search(/[[{]/);
+    const end = Math.max(t.lastIndexOf("}"), t.lastIndexOf("]"));
+    if (start >= 0 && end > start) return JSON.parse(t.slice(start, end + 1));
+    throw new Error("The AI response was not valid JSON.");
+  }
+}
+
+const RESUME_SCHEMA = `{
+  "name": string, "firstName": string, "lastName": string,
+  "email": string, "phone": string, "headline": string (short professional title),
+  "location": { "address": string, "city": string, "state": string, "zip": string, "country": string },
+  "links": { "linkedin": string, "github": string, "portfolio": string, "other": string[] },
+  "summary": string,
+  "skills": string[],
+  "experience": [{ "title": string, "company": string, "location": string, "start": string, "end": string, "bullets": string[] }],
+  "education": [{ "school": string, "degree": string, "field": string, "start": string, "end": string, "details": string }],
+  "projects": [{ "name": string, "link": string, "description": string, "bullets": string[] }],
+  "certifications": string[]
+}`;
+
+function jobBlock(job) {
+  if (!job) return "(no job description found)";
+  return [
+    job.title && `Job title: ${job.title}`,
+    job.company && `Company: ${job.company}`,
+    job.location && `Location: ${job.location}`,
+    job.url && `URL: ${job.url}`,
+    `Job description:\n${(job.description || "").slice(0, 12000) || "(not found on page)"}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function candidateBlock({ profile, resumeText, preferences }) {
+  return [
+    `Candidate profile (JSON):\n${JSON.stringify(profile || {}, null, 1)}`,
+    resumeText ? `Original resume text:\n${resumeText.slice(0, 15000)}` : "",
+    `Candidate's own answers to common questions (use these verbatim when relevant):\n${JSON.stringify(preferences || {}, null, 1)}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export async function parseResume(settings, resumeText) {
+  const out = await callAI(settings, {
+    system: "You extract structured data from resumes. Respond with JSON only, no commentary.",
+    prompt: `Extract this resume into JSON matching exactly this schema. Use "" or [] for anything missing. Keep bullet text faithful to the original.\n\nSchema:\n${RESUME_SCHEMA}\n\nResume:\n${resumeText.slice(0, 20000)}`,
+    maxTokens: 4000,
+  });
+  return parseJSON(out);
+}
+
+export async function answerQuestions(settings, ctx, job, questions) {
+  const out = await callAI(settings, {
+    system:
+      "You fill out job applications on behalf of the candidate. Answer in the first person as the candidate, concisely and professionally. " +
+      "Never invent facts about the candidate (employers, degrees, certifications, clearances, years of experience, licenses). " +
+      "If the candidate's info doesn't answer a factual question, give the most reasonable honest answer or an empty string. Respond with JSON only.",
+    prompt: `${candidateBlock(ctx)}
+
+${jobBlock(job)}
+
+Answer each application question below. Rules:
+- For "select" and "radio" questions, the value MUST be copied exactly from that question's "options".
+- For "checkbox-group", return an array of option strings copied exactly from "options".
+- For a single "checkbox" (e.g. "I agree", "I acknowledge"), return true or false. Return true for acknowledgements/consents to terms and privacy policies.
+- For voluntary demographic (EEO) questions, use the candidate's stated answer, mapped to the closest option.
+- For free-text questions, write 1-4 sentences tailored to this job unless the question asks for more; respect "maxLength" if given.
+- For salary questions, use the candidate's desired salary if provided, otherwise "Negotiable".
+- If you truly cannot answer and the field is not required, return "".
+
+Questions (JSON):
+${JSON.stringify(questions, null, 1)}
+
+Respond as: {"answers": {"<question id>": <value>, ...}}`,
+    maxTokens: 4000,
+  });
+  const parsed = parseJSON(out);
+  return parsed.answers || parsed;
+}
+
+export async function tailorResume(settings, ctx, job) {
+  const out = await callAI(settings, {
+    system:
+      "You are an expert resume writer. You tailor resumes to a specific job without fabricating anything. Respond with JSON only.",
+    prompt: `${candidateBlock(ctx)}
+
+${jobBlock(job)}
+
+Rewrite the candidate's resume so it is targeted at this job. Rules:
+- Do NOT invent employers, job titles, dates, degrees, certifications, or skills the candidate does not have.
+- You MAY rewrite the headline and summary for this role, reorder skills to put the most relevant first, reorder and rephrase bullets to emphasize relevant work, and naturally use the job's keywords where they truthfully apply.
+- Keep every job in experience (you may trim weak bullets on older roles). Aim for 1-2 pages.
+- Keep contact info identical.
+
+Return JSON matching exactly this schema:
+${RESUME_SCHEMA}`,
+    maxTokens: 6000,
+  });
+  return parseJSON(out);
+}
+
+export async function coverLetter(settings, ctx, job) {
+  const out = await callAI(settings, {
+    system: "You write concise, specific, genuine cover letters. Output plain text only - no markdown, no placeholders like [Company].",
+    prompt: `${candidateBlock(ctx)}
+
+${jobBlock(job)}
+
+Write a cover letter for this job from the candidate. 250-350 words, 3-4 paragraphs.
+- Open with "Dear Hiring Manager," (or the hiring manager's name if the posting gives one).
+- Connect 2-3 specific accomplishments from the resume to the job's requirements. Do not invent facts.
+- Sound like a real person, not a template. No clichés like "I am writing to express my interest".
+- End with "Sincerely," and the candidate's name on the next line.
+Return only the letter text.`,
+    maxTokens: 1500,
+    json: false,
+  });
+  return out.trim();
+}

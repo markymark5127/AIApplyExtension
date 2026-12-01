@@ -1,0 +1,133 @@
+// End-to-end test: loads the unpacked extension in Chrome, uploads a resume on the settings page,
+// then fills a sample job application using a mock OpenAI-compatible AI server.
+// Usage: npm install && CHROME_PATH=/path/to/chrome npm test
+import puppeteer from "puppeteer-core";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { start, calls } from "./mock-server.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const outDir = path.join(root, "test", "output");
+fs.mkdirSync(outDir, { recursive: true });
+
+const chromePath = process.env.CHROME_PATH || ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => fs.existsSync(p));
+
+let failures = 0;
+const check = (name, cond, detail = "") => {
+  console.log(`${cond ? "✓" : "✗"} ${name}${detail ? "  — " + detail : ""}`);
+  if (!cond) failures++;
+};
+
+const server = await start();
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+
+const browser = await puppeteer.launch({
+  executablePath: chromePath,
+  headless: true,
+  args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, "--no-sandbox", "--no-first-run"],
+});
+
+try {
+  const swTarget = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith("chrome-extension://"), { timeout: 15000 });
+  const extId = new URL(swTarget.url()).host;
+  check("extension service worker loaded", !!extId, extId);
+  // Use an extension page for chrome.storage access (service-worker evaluate is flaky across Chrome versions).
+  const sw = await browser.newPage();
+  await sw.goto(`chrome-extension://${extId}/icons/icon16.png`);
+
+  await sw.evaluate(async (baseUrl) => {
+    await chrome.storage.local.set({
+      settings: { provider: "openai-compatible", baseUrl, model: "mock", apiKey: "", tailorResume: true, uploadCoverLetter: true, answerWithAI: true, overwriteFilled: false, showFloatingButton: true },
+      preferences: { workAuthorization: "Yes", requiresSponsorship: "No" },
+    });
+  }, `${base}/v1`);
+
+  // ---- 1. Settings page: upload + parse resume (pdf.js + AI) ----
+  const opt = await browser.newPage();
+  opt.on("pageerror", (e) => console.log("  [options pageerror]", e.message));
+  await opt.goto(`chrome-extension://${extId}/src/options/options.html`);
+  await opt.waitForSelector("#resumeFile");
+  const input = await opt.$("#resumeFile");
+  await input.uploadFile(path.join(root, "test/fixtures/sample-resume.pdf"));
+  await opt.waitForFunction(() => document.querySelector('[data-p="email"]').value === "jane@example.com", { timeout: 15000 });
+  const parsed = await opt.evaluate(() => ({
+    first: document.querySelector('[data-p="firstName"]').value,
+    city: document.querySelector('[data-p="location.city"]').value,
+    adv: document.querySelector("#advancedJson").value,
+  }));
+  check("resume parsed into profile", parsed.first === "Jane" && parsed.city === "York", JSON.stringify({ first: parsed.first, city: parsed.city }));
+  check("experience imported", parsed.adv.includes("Widgets Inc"));
+  const stored = await sw.evaluate(async () => (await chrome.storage.local.get("resume")).resume);
+  check("resume file saved in extension storage", stored?.fileName === "sample-resume.pdf" && stored.text.includes("Jane"), stored?.fileName);
+  await opt.setViewport({ width: 1100, height: 900 });
+  await opt.screenshot({ path: path.join(outDir, "settings-page.png") });
+  await opt.close();
+
+  // ---- 2. Job application page ----
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => console.log("  [page error]", e.message));
+  await page.goto(`${base}/application.html`);
+  await page.waitForSelector(".aiapply-fab", { timeout: 10000 });
+  check("floating AI Apply button shown on application page", true);
+
+  await page.click(".aiapply-fab");
+  await page.waitForFunction(() => document.querySelector(".aiapply-toast.aiapply-success, .aiapply-toast.aiapply-error"), { timeout: 30000 });
+  const toast = await page.$eval(".aiapply-toast", (t) => t.textContent);
+  console.log("  toast:", toast);
+
+  const r = await page.evaluate(async () => {
+    const v = (id) => document.getElementById(id).value;
+    const f = (id) => document.getElementById(id).files[0];
+    const toB64 = async (file) => {
+      if (!file) return null;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let s = "";
+      bytes.forEach((b) => (s += String.fromCharCode(b)));
+      return btoa(s);
+    };
+    return {
+      first: v("first_name"), last: v("last_name"), email: v("email"), phone: v("phone"),
+      location: document.querySelector('[name="job_application[location]"]').value,
+      linkedin: v("li"), web: v("web"), state: v("state"),
+      q1: v("q1"), sponsor: document.querySelector('input[name=sponsor]:checked')?.value,
+      why: v("why"), years: v("years"), tz: v("tz"), gender: v("gender"), agree: document.getElementById("agree").checked,
+      resumeName: f("resume")?.name, resumeType: f("resume")?.type, resumeB64: await toB64(f("resume")),
+      coverName: f("cover_letter")?.name, coverB64: await toB64(f("cover_letter")),
+      submitted: !!window.__submitted,
+    };
+  });
+  check("first/last name", r.first === "Jane" && r.last === "Developer", `${r.first} ${r.last}`);
+  check("email + phone", r.email === "jane@example.com" && r.phone === "(555) 123-4567", `${r.email} ${r.phone}`);
+  check("div-labelled location field", r.location === "York, PA", r.location);
+  check("LinkedIn URL", r.linkedin.includes("linkedin.com/in/janedev"), r.linkedin);
+  check("website falls back to GitHub", r.web.includes("github.com/janedev"), r.web);
+  check("state select matched 'PA' -> Pennsylvania", r.state === "PA", r.state);
+  check("work authorization select (AI)", r.q1 === "1", r.q1);
+  check("sponsorship radio (AI)", r.sponsor === "no", r.sponsor);
+  check("free-text question (AI)", r.why.startsWith("Mock answer"), r.why.slice(0, 50));
+  check("number question (AI)", r.years === "8", r.years);
+  check("custom combobox (AI)", r.tz === "Eastern Time (ET)", r.tz);
+  check("EEO select", r.gender === "Decline To Self Identify", r.gender);
+  check("acknowledgement checkbox", r.agree === true);
+  check("tailored resume PDF attached", r.resumeName === "Jane_Q_Developer_Resume_Acme_Robotics.pdf" && r.resumeType === "application/pdf", r.resumeName);
+  check("cover letter PDF attached", r.coverName === "Jane_Q_Developer_Cover_Letter_Acme_Robotics.pdf", r.coverName);
+  check("form was NOT submitted", !r.submitted);
+  if (r.resumeB64) fs.writeFileSync(path.join(outDir, r.resumeName), Buffer.from(r.resumeB64, "base64"));
+  if (r.coverB64) fs.writeFileSync(path.join(outDir, r.coverName), Buffer.from(r.coverB64, "base64"));
+  await page.screenshot({ path: path.join(outDir, "filled-application.png"), fullPage: true });
+
+  const history = await sw.evaluate(async () => (await chrome.storage.local.get("history")).history);
+  check("application logged to history", history?.[0]?.company === "Acme Robotics", history?.[0]?.title);
+  console.log("  AI calls:", calls.length);
+} catch (e) {
+  failures++;
+  console.error("✗ test crashed:", e);
+} finally {
+  await browser.close();
+  server.close();
+}
+
+console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
+process.exit(failures ? 1 : 0);

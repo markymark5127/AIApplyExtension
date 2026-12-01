@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="../../icons/icon32.png" alt="" />
+    <strong>AI Apply</strong>
+    <button id="settings" class="icon" title="Settings">⚙</button>
+  </header>
+
+  <div id="setup" class="notice" hidden>
+    <p>Upload your resume to get started.</p>
+    <button id="openSetup" class="primary">Set up AI Apply</button>
+  </div>
+
+  <div id="main">
+    <div id="who" class="who"></div>
+    <div id="job" class="job muted">Checking this page…</div>
+
+    <button id="fill" class="primary big">✦ Fill this application</button>
+    <button id="cover" class="secondary">Write a cover letter for this job</button>
+    <button id="tailored" class="secondary">Download tailored resume</button>
+
+    <div id="status" class="status"></div>
+
+    <div id="coverWrap" hidden>
+      <textarea id="coverText" rows="12"></textarea>
+      <div class="row">
+        <button id="copyCover" class="secondary small">Copy</button>
+        <button id="pdfCover" class="secondary small">Download PDF</button>
+      </div>
+    </div>
+
+    <footer class="muted">Never auto-submits. Review before you apply. <kbd>Alt+Shift+F</kbd></footer>
+  </div>
+
+  <script src="../../lib/jspdf/jspdf.umd.min.js"></script>
+  <script src="../shared/pdf.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Apply – Settings</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="../../icons/icon48.png" alt="" /> <span>AI Apply</span></div>
+    <nav>
+      <a href="#resume">Resume</a>
+      <a href="#profile">Profile</a>
+      <a href="#answers">Screening answers</a>
+      <a href="#ai">AI provider</a>
+      <a href="#behavior">Behavior</a>
+      <a href="#history">History</a>
+    </nav>
+    <button id="saveAll" class="primary">Save</button>
+  </header>
+
+  <main>
+    <section id="resume" class="card">
+      <h2>1. Your resume</h2>
+      <p class="muted">Upload a PDF, DOCX, or TXT resume. It's stored only in this browser. AI Apply reads it to build your profile, attaches it (or a tailored version) to applications, and uses it to answer questions.</p>
+      <label id="drop" class="drop">
+        <input id="resumeFile" type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden />
+        <strong>Drop your resume here</strong> or click to choose a file
+      </label>
+      <div id="resumeStatus" class="status"></div>
+      <div class="row">
+        <button id="reparse" class="secondary">Re-read profile from resume</button>
+        <button id="downloadOriginal" class="secondary">Download saved resume</button>
+        <button id="previewPdf" class="secondary">Preview profile as PDF</button>
+      </div>
+    </section>
+
+    <section id="profile" class="card">
+      <h2>2. Profile</h2>
+      <p class="muted">Filled automatically from your resume. Edit anything that's wrong — these values are typed directly into applications.</p>
+      <div class="grid">
+        <label>First name<input data-p="firstName" /></label>
+        <label>Last name<input data-p="lastName" /></label>
+        <label>Full name<input data-p="name" /></label>
+        <label>Email<input data-p="email" type="email" /></label>
+        <label>Phone<input data-p="phone" type="tel" /></label>
+        <label>Headline<input data-p="headline" placeholder="Senior Software Engineer" /></label>
+        <label>Street address<input data-p="location.address" /></label>
+        <label>City<input data-p="location.city" /></label>
+        <label>State<input data-p="location.state" /></label>
+        <label>ZIP<input data-p="location.zip" /></label>
+        <label>Country<input data-p="location.country" placeholder="United States" /></label>
+        <label>LinkedIn<input data-p="links.linkedin" /></label>
+        <label>GitHub<input data-p="links.github" /></label>
+        <label>Portfolio / website<input data-p="links.portfolio" /></label>
+      </div>
+      <label class="full">Summary<textarea data-p="summary" rows="3"></textarea></label>
+      <label class="full">Skills (comma-separated)<textarea data-p="skills" rows="2"></textarea></label>
+      <details>
+        <summary>Experience, education, projects &amp; certifications (JSON)</summary>
+        <textarea id="advancedJson" rows="16" spellcheck="false"></textarea>
+        <div id="jsonError" class="error"></div>
+      </details>
+    </section>
+
+    <section id="answers" class="card">
+      <h2>3. Screening answers</h2>
+      <p class="muted">Things a resume doesn't say. The AI uses these answers verbatim when an application asks.</p>
+      <div class="grid">
+        <label>Authorized to work in the US?<input data-q="workAuthorization" placeholder="Yes, U.S. citizen" /></label>
+        <label>Require visa sponsorship?<input data-q="requiresSponsorship" placeholder="No" /></label>
+        <label>Willing to relocate?<input data-q="willingToRelocate" placeholder="No" /></label>
+        <label>Remote / hybrid / onsite preference<input data-q="remotePreference" placeholder="Remote or hybrid" /></label>
+        <label>Desired salary<input data-q="desiredSalary" placeholder="$120,000" /></label>
+        <label>Notice period<input data-q="noticePeriod" placeholder="Available immediately" /></label>
+        <label>Earliest start date<input data-q="earliestStartDate" placeholder="2 weeks from offer" /></label>
+        <label>Years of experience<input data-q="yearsExperience" placeholder="8" /></label>
+        <label>How did you hear about us?<input data-q="howDidYouHear" /></label>
+        <label>Pronouns<input data-q="pronouns" /></label>
+      </div>
+      <h3>Voluntary self-identification (EEO)</h3>
+      <div class="grid">
+        <label>Gender<input data-q="gender" /></label>
+        <label>Race / ethnicity<input data-q="raceEthnicity" /></label>
+        <label>Hispanic or Latino?<input data-q="hispanicLatino" /></label>
+        <label>Veteran status<input data-q="veteranStatus" /></label>
+        <label>Disability status<input data-q="disabilityStatus" /></label>
+      </div>
+      <label class="full">Anything else the AI should know (shown to the AI when answering)<textarea data-q="additionalInfo" rows="3" placeholder="e.g. Open to contract roles. Have an active Secret clearance. Prefer not to work weekends."></textarea></label>
+    </section>
+
+    <section id="ai" class="card">
+      <h2>4. AI provider</h2>
+      <p class="muted">Your key is stored in this browser and only sent to the provider you pick.</p>
+      <div class="grid">
+        <label>Provider
+          <select data-s="provider">
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="openai">OpenAI</option>
+            <option value="openai-compatible">OpenAI-compatible (Ollama, LM Studio, OpenRouter…)</option>
+          </select>
+        </label>
+        <label>API key<input data-s="apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label>
+        <label>Model<input data-s="model" id="modelInput" /></label>
+        <label id="baseUrlWrap">Base URL<input data-s="baseUrl" placeholder="http://localhost:11434/v1" /></label>
+      </div>
+      <div class="row"><button id="testAI" class="secondary">Test connection</button><span id="testResult" class="status"></span></div>
+    </section>
+
+    <section id="behavior" class="card">
+      <h2>5. Behavior</h2>
+      <label class="check"><input type="checkbox" data-s="tailorResume" /> Tailor my resume to each job before uploading it</label>
+      <label class="check"><input type="checkbox" data-s="uploadCoverLetter" /> Generate a cover letter when the application asks for one</label>
+      <label class="check"><input type="checkbox" data-s="answerWithAI" /> Answer custom application questions with AI</label>
+      <label class="check"><input type="checkbox" data-s="overwriteFilled" /> Overwrite fields that already have a value</label>
+      <label class="check"><input type="checkbox" data-s="showFloatingButton" /> Show the "AI Apply" button on application pages</label>
+      <p class="muted">AI Apply never submits an application. Filled fields are outlined green; required fields it couldn't answer are outlined orange. Shortcut: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+    </section>
+
+    <section id="history" class="card">
+      <h2>6. Application history</h2>
+      <div class="row"><button id="exportCsv" class="secondary">Export CSV</button><button id="clearHistory" class="secondary danger">Clear history</button></div>
+      <table><thead><tr><th>Date</th><th>Company</th><th>Role</th><th>Fields</th></tr></thead><tbody id="historyBody"></tbody></table>
+    </section>
+  </main>
+
+  <div id="saved" class="saved">Saved</div>
+
+  <script src="../../lib/mammoth/mammoth.browser.min.js"></script>
+  <script src="../../lib/jspdf/jspdf.umd.min.js"></script>
+  <script src="../shared/defaults.js"></script>
+  <script src="../shared/pdf.js"></script>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

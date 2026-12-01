@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Senior Frontend Engineer - Acme Robotics - Apply</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "title": "Senior Frontend Engineer",
+    "hiringOrganization": { "@type": "Organization", "name": "Acme Robotics" },
+    "jobLocation": { "@type": "Place", "address": { "addressLocality": "Philadelphia", "addressRegion": "PA", "addressCountry": "US" } },
+    "description": "<p>We are looking for a Senior Frontend Engineer with 5+ years of React and TypeScript experience to build dashboards for our robot fleet.</p><ul><li>React, TypeScript</li><li>Azure or AWS</li><li>REST APIs</li></ul>"
+  }
+  </script>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 30px auto; }
+    .field { margin: 14px 0; } label { display: block; font-weight: 600; }
+    input[type=text], input[type=email], input[type=tel], textarea, select { width: 100%; padding: 6px; }
+    .combo-list { border: 1px solid #ccc; }
+  </style>
+</head>
+<body>
+  <h1>Senior Frontend Engineer</h1>
+  <form id="app">
+    <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="first_name" type="text" required /></div>
+    <div class="field"><label for="last_name">Last Name *</label><input id="last_name" name="last_name" type="text" required /></div>
+    <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required /></div>
+    <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" /></div>
+    <!-- div-based label (no <label for>) -->
+    <div class="field"><div class="label-text">Location (City)</div><div><input name="job_application[location]" type="text" /></div></div>
+    <div class="field"><label for="li">LinkedIn Profile</label><input id="li" name="urls[LinkedIn]" type="text" /></div>
+    <div class="field"><label for="web">Website</label><input id="web" name="urls[Portfolio]" type="text" /></div>
+    <div class="field"><label for="state">State</label>
+      <select id="state" name="state"><option value="">Select...</option><option value="CA">California</option><option value="NY">New York</option><option value="PA">Pennsylvania</option></select>
+    </div>
+    <div class="field"><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" /></div>
+    <div class="field"><label for="cover_letter">Cover Letter</label><input id="cover_letter" name="cover_letter" type="file" /></div>
+
+    <div class="field"><label for="q1">Are you legally authorized to work in the United States? *</label>
+      <select id="q1" name="question_1" required><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select>
+    </div>
+    <fieldset class="field"><legend>Will you now or in the future require visa sponsorship?</legend>
+      <label><input type="radio" name="sponsor" value="yes" /> Yes</label>
+      <label><input type="radio" name="sponsor" value="no" /> No</label>
+    </fieldset>
+    <div class="field"><label for="why">Why do you want to work at Acme Robotics? *</label><textarea id="why" name="question_2" rows="4" required></textarea></div>
+    <div class="field"><label for="years">How many years of React experience do you have?</label><input id="years" name="question_3" type="number" /></div>
+
+    <div class="field"><label id="tz-label">Which time zone are you in?</label>
+      <input id="tz" role="combobox" aria-labelledby="tz-label" aria-controls="tz-list" autocomplete="off" type="text" />
+      <div id="tz-list" role="listbox" class="combo-list" hidden></div>
+    </div>
+
+    <div class="field"><label for="gender">Gender</label>
+      <select id="gender" name="gender"><option value="">Please select</option><option>Male</option><option>Female</option><option>Decline To Self Identify</option></select>
+    </div>
+    <div class="field"><label><input type="checkbox" id="agree" name="agree" /> I acknowledge the privacy policy *</label></div>
+    <button type="submit">Submit Application</button>
+  </form>
+
+  <script>
+    // Minimal custom combobox, like react-select / Workday dropdowns
+    const tz = document.getElementById('tz'), list = document.getElementById('tz-list');
+    const zones = ['Eastern Time (ET)', 'Central Time (CT)', 'Mountain Time (MT)', 'Pacific Time (PT)'];
+    function render(filter) {
+      list.innerHTML = '';
+      zones.filter(z => !filter || z.toLowerCase().includes(filter.toLowerCase())).forEach(z => {
+        const o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = z;
+        o.addEventListener('click', () => { tz.value = z; tz.dataset.selected = z; list.hidden = true; });
+        list.appendChild(o);
+      });
+      list.hidden = false;
+    }
+    tz.addEventListener('mousedown', () => render(tz.value));
+    tz.addEventListener('keydown', e => { if (e.key === 'ArrowDown') render(tz.value); if (e.key === 'Escape') list.hidden = true; });
+    tz.addEventListener('input', () => render(tz.value));
+    document.getElementById('app').addEventListener('submit', e => { e.preventDefault(); window.__submitted = true; });
+  </script>
+</body>
+</html>
