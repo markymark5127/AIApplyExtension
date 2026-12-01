@@ -5,6 +5,7 @@ import puppeteer from "puppeteer-core";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 import { start, calls } from "./mock-server.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,6 +24,26 @@ const server = await start();
 const port = server.address().port;
 const base = `http://127.0.0.1:${port}`;
 
+// --bridge: route AI through bridge/claude-bridge.mjs (with a fake `claude` CLI) instead of the mock API directly.
+const useBridge = process.argv.includes("--bridge");
+let bridge, aiSettings = { provider: "openai-compatible", baseUrl: `${base}/v1`, model: "mock", apiKey: "" };
+if (useBridge) {
+  const bridgePort = 18787 + Math.floor(Math.random() * 1000);
+  bridge = spawn(process.execPath, [path.join(root, "bridge/claude-bridge.mjs")], {
+    env: { ...process.env, PORT: String(bridgePort), CLAUDE_BIN: path.join(root, "test/fake-claude.mjs"), AIAPPLY_BRIDGE_TOKEN: "test-token" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await new Promise((r) => bridge.stdout.once("data", r));
+  aiSettings = { provider: "claude-code", baseUrl: `http://127.0.0.1:${bridgePort}/v1`, model: "sonnet", apiKey: "test-token" };
+  // Bridge security checks
+  const u = `http://127.0.0.1:${bridgePort}/v1/chat/completions`;
+  const bad = await fetch(u, { method: "POST", headers: { authorization: "Bearer nope" }, body: "{}" });
+  check("bridge rejects a wrong token", bad.status === 401);
+  const site = await fetch(u, { method: "POST", headers: { authorization: "Bearer test-token", origin: "https://evil.example" }, body: "{}" });
+  check("bridge rejects requests from websites", site.status === 403);
+  console.log("  mode: Claude Code bridge");
+}
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: true,
@@ -37,12 +58,12 @@ try {
   const sw = await browser.newPage();
   await sw.goto(`chrome-extension://${extId}/icons/icon16.png`);
 
-  await sw.evaluate(async (baseUrl) => {
+  await sw.evaluate(async (ai) => {
     await chrome.storage.local.set({
-      settings: { provider: "openai-compatible", baseUrl, model: "mock", apiKey: "", tailorResume: true, uploadCoverLetter: true, answerWithAI: true, overwriteFilled: false, showFloatingButton: true },
+      settings: { ...ai, tailorResume: true, uploadCoverLetter: true, answerWithAI: true, overwriteFilled: false, showFloatingButton: true },
       preferences: { workAuthorization: "Yes", requiresSponsorship: "No" },
     });
-  }, `${base}/v1`);
+  }, aiSettings);
 
   // ---- 1. Settings page: upload + parse resume (pdf.js + AI) ----
   const opt = await browser.newPage();
@@ -120,13 +141,14 @@ try {
 
   const history = await sw.evaluate(async () => (await chrome.storage.local.get("history")).history);
   check("application logged to history", history?.[0]?.company === "Acme Robotics", history?.[0]?.title);
-  console.log("  AI calls:", calls.length);
+  console.log("  AI calls:", useBridge ? "(via bridge)" : calls.length);
 } catch (e) {
   failures++;
   console.error("✗ test crashed:", e);
 } finally {
   await browser.close();
   server.close();
+  bridge?.kill();
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");

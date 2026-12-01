@@ -1,12 +1,15 @@
 // Provider-agnostic LLM client + prompts. Runs in the extension service worker.
 import "../shared/defaults.js";
 
-const { DEFAULT_MODELS } = globalThis.AIApplyDefaults;
+const { DEFAULT_MODELS, DEFAULT_BASE_URLS } = globalThis.AIApplyDefaults;
 
 export async function callAI(settings, { system, prompt, maxTokens = 2000, json = true }) {
   const provider = settings.provider || "anthropic";
   const model = settings.model || DEFAULT_MODELS[provider];
-  if (provider !== "openai-compatible" && !settings.apiKey) {
+  if (provider === "claude-code" && !settings.apiKey) {
+    throw new Error("Paste the Claude bridge token into AI Apply settings (run: node bridge/claude-bridge.mjs --token).");
+  }
+  if (provider !== "openai-compatible" && provider !== "claude-code" && !settings.apiKey) {
     throw new Error("No API key set. Open AI Apply settings and add your API key.");
   }
 
@@ -31,8 +34,8 @@ export async function callAI(settings, { system, prompt, maxTokens = 2000, json 
     return (data.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
   }
 
-  // OpenAI and OpenAI-compatible servers (Ollama, LM Studio, OpenRouter, Groq, ...)
-  const base = (provider === "openai" ? "https://api.openai.com/v1" : settings.baseUrl || "http://localhost:11434/v1").replace(/\/+$/, "");
+  // OpenAI, the local Claude Code bridge, and OpenAI-compatible servers (Ollama, LM Studio, OpenRouter, Gemini, ...)
+  const base = (provider === "openai" ? "https://api.openai.com/v1" : settings.baseUrl || DEFAULT_BASE_URLS[provider]).replace(/\/+$/, "");
   const body = {
     model,
     max_tokens: maxTokens,
@@ -44,7 +47,13 @@ export async function callAI(settings, { system, prompt, maxTokens = 2000, json 
   if (json && provider === "openai") body.response_format = { type: "json_object" };
   const headers = { "content-type": "application/json" };
   if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
-  const res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body) });
+  } catch (e) {
+    if (provider === "claude-code") throw new Error("Can't reach the Claude bridge at " + base + ". Start it with: node bridge/claude-bridge.mjs");
+    throw e;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`AI API error ${res.status}: ${data?.error?.message || res.statusText}`);
   return data.choices?.[0]?.message?.content || "";

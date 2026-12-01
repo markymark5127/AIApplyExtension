@@ -3,7 +3,7 @@ import * as pdfjsLib from "../../lib/pdfjs/pdf.min.mjs";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL("lib/pdfjs/pdf.worker.min.mjs");
 
-const { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_PREFERENCES, EMPTY_PROFILE } = globalThis.AIApplyDefaults;
+const { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_BASE_URLS, DEFAULT_PREFERENCES, EMPTY_PROFILE } = globalThis.AIApplyDefaults;
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
@@ -78,8 +78,14 @@ function renderResumeStatus() {
 
 function updateProviderUI() {
   const p = $("[data-s=provider]").value;
-  $("#baseUrlWrap").style.display = p === "openai-compatible" ? "" : "none";
+  $("#baseUrlWrap").style.display = DEFAULT_BASE_URLS[p] ? "" : "none";
+  $("#baseUrlInput").placeholder = DEFAULT_BASE_URLS[p] || "";
+  // Don't carry another provider's default URL over (e.g. Ollama's URL into the Claude bridge).
+  if (Object.values(DEFAULT_BASE_URLS).includes($("#baseUrlInput").value) && $("#baseUrlInput").value !== DEFAULT_BASE_URLS[p]) $("#baseUrlInput").value = "";
   $("#modelInput").placeholder = DEFAULT_MODELS[p];
+  $("#keyLabel").textContent = p === "claude-code" ? "Bridge token" : p === "openai-compatible" ? "API key (optional)" : "API key";
+  $("[data-s=apiKey]").placeholder = p === "claude-code" ? "aiapply-…" : "sk-…";
+  $("#bridgeHelp").style.display = p === "claude-code" ? "" : "none";
 }
 
 // ---------- collect / save ----------

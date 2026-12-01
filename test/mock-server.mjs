@@ -11,7 +11,7 @@ function reply(content) {
   return { choices: [{ message: { role: "assistant", content } }] };
 }
 
-function fakeAI(prompt) {
+export function fakeAI(prompt) {
   if (prompt.includes("Extract this resume")) {
     return JSON.stringify({
       name: "Jane Q. Developer", firstName: "Jane", lastName: "Developer", email: "jane@example.com", phone: "(555) 123-4567",

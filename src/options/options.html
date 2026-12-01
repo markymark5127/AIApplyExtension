@@ -96,14 +96,24 @@
       <div class="grid">
         <label>Provider
           <select data-s="provider">
-            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="claude-code">Claude Code (your Claude subscription, no API cost)</option>
+            <option value="anthropic">Anthropic API key (Claude)</option>
             <option value="openai">OpenAI</option>
             <option value="openai-compatible">OpenAI-compatible (Ollama, LM Studio, OpenRouter…)</option>
           </select>
         </label>
-        <label>API key<input data-s="apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label>
+        <label><span id="keyLabel">API key</span><input data-s="apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label>
         <label>Model<input data-s="model" id="modelInput" /></label>
-        <label id="baseUrlWrap">Base URL<input data-s="baseUrl" placeholder="http://localhost:11434/v1" /></label>
+        <label id="baseUrlWrap">Base URL<input data-s="baseUrl" id="baseUrlInput" /></label>
+      </div>
+      <div id="bridgeHelp" class="help">
+        <strong>Use your Claude Pro/Max subscription:</strong> AI Apply talks to a small bridge on your computer that runs <code>claude -p</code> with your logged-in Claude Code.
+        <ol>
+          <li>Install Claude Code and log in once: <code>npm install -g @anthropic-ai/claude-code</code> then <code>claude</code></li>
+          <li>Start the bridge from this repo: <code>node bridge/claude-bridge.mjs</code> (or <code>bash bridge/install-linux.sh</code> to run it automatically at login)</li>
+          <li>Paste the <em>bridge token</em> it prints into the field above, then click Test connection.</li>
+        </ol>
+        Model can be <code>sonnet</code> (default), <code>opus</code>, or <code>haiku</code>. Usage counts toward your Claude plan's limits. Personal use only.
       </div>
       <div class="row"><button id="testAI" class="secondary">Test connection</button><span id="testResult" class="status"></span></div>
     </section>

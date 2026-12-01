@@ -1,7 +1,7 @@
 // Shared defaults. Classic script (works via <script>, content_scripts, or `import` from a module).
 (function () {
   const DEFAULT_SETTINGS = {
-    provider: "anthropic", // "anthropic" | "openai" | "openai-compatible"
+    provider: "claude-code", // "anthropic" | "claude-code" | "openai" | "openai-compatible"
     apiKey: "",
     model: "",
     baseUrl: "", // for openai-compatible (Ollama: http://localhost:11434/v1, LM Studio, OpenRouter...)
@@ -15,6 +15,7 @@
 
   const DEFAULT_MODELS = {
     anthropic: "claude-sonnet-5-5",
+    "claude-code": "sonnet",
     openai: "gpt-4.1-mini",
     "openai-compatible": "llama3.1",
   };
@@ -56,5 +57,10 @@
     certifications: [],
   };
 
-  globalThis.AIApplyDefaults = { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_PREFERENCES, EMPTY_PROFILE };
+  const DEFAULT_BASE_URLS = {
+    "claude-code": "http://127.0.0.1:8787/v1",
+    "openai-compatible": "http://localhost:11434/v1",
+  };
+
+  globalThis.AIApplyDefaults = { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_BASE_URLS, DEFAULT_PREFERENCES, EMPTY_PROFILE };
 })();

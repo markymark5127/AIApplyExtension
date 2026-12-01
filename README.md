@@ -23,11 +23,41 @@ Works on plain HTML forms and React/Vue-controlled forms (Greenhouse, Lever, Ash
 2. **Profile**: check the extracted fields and fix anything wrong.
 3. **Screening answers**: fill in work authorization, sponsorship, salary, start date, and EEO preferences.
 4. **AI provider**: choose one of these:
-   - **Anthropic (Claude)**: paste an API key from console.anthropic.com. The default model is `claude-sonnet-5-5`.
+   - **Claude Code (your Claude subscription, no API cost)**: the default. See [Use your Claude Pro/Max subscription](#use-your-claude-promax-subscription-no-api-key) below.
+   - **Anthropic API key**: paste a key from console.anthropic.com. The default model is `claude-sonnet-5-5`.
    - **OpenAI**: paste an API key. The default model is `gpt-4.1-mini`.
-   - **OpenAI-compatible**: any `/v1/chat/completions` server, such as [Ollama](https://github.com/ollama/ollama) (`http://localhost:11434/v1`, free and local), LM Studio, OpenRouter, or Groq.
+   - **OpenAI-compatible**: any `/v1/chat/completions` server, such as [Ollama](https://github.com/ollama/ollama) (`http://localhost:11434/v1`), Google Gemini's free tier (`https://generativelanguage.googleapis.com/v1beta/openai/`), LM Studio, OpenRouter, or Groq.
 
    Click **Test connection** to check it works.
+
+## Use your Claude Pro/Max subscription (no API key)
+
+`bridge/claude-bridge.mjs` is a small local server with no dependencies. It speaks the OpenAI chat format to the extension and answers by running `claude -p` with your logged-in Claude Code. Requests count toward your Claude plan's usage instead of pay-as-you-go API billing.
+
+```bash
+# one time: install Claude Code and log in with your Claude account
+npm install -g @anthropic-ai/claude-code
+claude            # follow the login prompt, then /exit
+
+# start the bridge (prints your bridge token)
+node bridge/claude-bridge.mjs
+
+# or run it automatically at login on Linux (systemd user service)
+bash bridge/install-linux.sh
+```
+
+Then, in AI Apply settings → **AI provider**:
+1. Choose **Claude Code (your Claude subscription)**.
+2. Paste the **bridge token**. You can print it again any time with `node bridge/claude-bridge.mjs --token`.
+3. Set the model to `sonnet` (the default), `opus`, or `haiku`.
+4. Click **Test connection**.
+
+Details:
+- The bridge listens on `127.0.0.1:8787` only. It requires the token, and it refuses requests from ordinary websites, so other pages can't use your Claude quota.
+- It runs `claude` with no tools, no MCP servers, and an empty working directory. It only generates text.
+- Settings are environment variables: `PORT`, `CLAUDE_MODEL`, `MAX_CONCURRENT` (2), `TIMEOUT_MS`, `CLAUDE_BIN`.
+- Logs: `journalctl --user -u aiapply-bridge -f`. Uninstall the service with `bash bridge/install-linux.sh --uninstall`.
+- This is for personal use with your own account. Anthropic doesn't allow third-party apps to offer Claude.ai login to other users, so don't ship this bridge as a hosted service for anyone else.
 
 ## Use
 
@@ -52,6 +82,7 @@ src/content/content.js       Job posting extraction (JSON-LD JobPosting + DOM), 
 src/shared/pdf.js            Resume + cover letter PDF rendering (jsPDF)
 src/options/                 Settings page: resume upload/parsing, profile editor, screening answers, history
 src/popup/                   Toolbar popup
+bridge/                      Local Claude Code bridge (use your Claude subscription instead of an API key)
 lib/                         Vendored open-source libraries (see below)
 test/                        Puppeteer end-to-end test with a mock AI server
 ```
@@ -64,7 +95,7 @@ The fill pipeline runs in this order:
 
 ## Privacy
 
-Your resume, profile, and API key are stored in `chrome.storage.local` in your browser. They are only sent to the AI provider you configure, and only when you trigger a fill, a cover letter, or a tailored resume. There is no backend server.
+Your resume, profile, and API key are stored in `chrome.storage.local` in your browser. They are only sent to the AI provider you configure (with the Claude Code bridge, that's your own machine and then Anthropic), and only when you trigger a fill, a cover letter, or a tailored resume. There is no backend server.
 
 ## Open-source libraries used
 
@@ -81,7 +112,9 @@ Each library's license is included in its `lib/` folder.
 
 ```bash
 npm install          # installs puppeteer-core for tests
-npm test             # loads the extension in Chrome and fills test/fixtures/application.html with a mock AI
+npm test             # loads the extension in Chrome and fills test/fixtures/application.html,
+                     # once against a mock AI API and once through the Claude bridge (with a fake `claude` CLI)
+npm run bridge       # start the Claude Code bridge
 npm run zip          # packages the extension for the Chrome Web Store
 ```
 
