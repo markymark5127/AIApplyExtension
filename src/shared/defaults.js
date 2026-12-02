@@ -33,6 +33,7 @@
     howDidYouHear: "LinkedIn",
     pronouns: "",
     gender: "Decline to self-identify",
+    identifiesAsTransgender: "Decline to self-identify",
     raceEthnicity: "Decline to self-identify",
     hispanicLatino: "Decline to self-identify",
     veteranStatus: "I don't wish to answer",
