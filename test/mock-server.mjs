@@ -19,7 +19,7 @@ export function fakeAI(prompt) {
       links: { linkedin: "https://linkedin.com/in/janedev", github: "https://github.com/janedev" },
       summary: "Engineer with 8 years of React.", skills: ["React", "TypeScript", "C#", "Azure"],
       experience: [{ title: "Senior Developer", company: "Widgets Inc", start: "2020", end: "Present", bullets: ["Built React dashboards"] }],
-      education: [{ school: "York College of Pennsylvania", degree: "B.S.", field: "Computer Science", end: "2018" }],
+      education: [{ school: "York College of Pennsylvania", degree: "B.S.", field: "Computer Science", start: "Aug 2014", end: "May 2018" }],
     });
   }
   if (prompt.includes("Answer each application question")) {

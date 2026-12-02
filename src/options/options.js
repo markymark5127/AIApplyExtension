@@ -61,8 +61,63 @@ function renderProfile() {
     const v = getPath(state.profile, el.dataset.p);
     el.value = Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ") : v ?? "";
   });
-  const { experience = [], education = [], projects = [], certifications = [] } = state.profile;
-  $("#advancedJson").value = JSON.stringify({ experience, education, projects, certifications }, null, 2);
+  const { experience = [], projects = [], certifications = [] } = state.profile;
+  $("#advancedJson").value = JSON.stringify({ experience, projects, certifications }, null, 2);
+  renderEducation();
+}
+
+// ---------- education editor ----------
+const EDU_FIELDS = [
+  ["school", "College / university", "York College of Pennsylvania"],
+  ["degree", "Degree", "Bachelor of Science"],
+  ["field", "Field of study / major", "Computer Science"],
+  ["start", "Start date", "Aug 2014"],
+  ["end", "End date (or expected)", "May 2018"],
+];
+
+function eduRow(entry = {}) {
+  const row = document.createElement("div");
+  row.className = "edu-entry";
+  row._entry = entry; // keeps fields the form doesn't show (e.g. details)
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  for (const [key, label, placeholder] of EDU_FIELDS) {
+    const l = document.createElement("label");
+    l.textContent = label;
+    const input = document.createElement("input");
+    input.dataset.e = key;
+    input.placeholder = placeholder;
+    input.value = entry[key] ?? "";
+    l.appendChild(input);
+    grid.appendChild(l);
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "secondary danger edu-remove";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", () => {
+    row.remove();
+    if (!$(".edu-entry")) $("#educationList").appendChild(eduRow());
+  });
+  row.append(remove, grid);
+  return row;
+}
+
+function renderEducation() {
+  const list = $("#educationList");
+  list.textContent = "";
+  const edu = Array.isArray(state.profile.education) ? state.profile.education : [];
+  (edu.length ? edu : [{}]).forEach((e) => list.appendChild(eduRow(typeof e === "object" && e ? e : { school: String(e) })));
+}
+
+function collectEducation() {
+  return $$(".edu-entry")
+    .map((row) => {
+      const o = { ...row._entry };
+      row.querySelectorAll("[data-e]").forEach((i) => (o[i.dataset.e] = i.value.trim()));
+      return o;
+    })
+    .filter((o) => EDU_FIELDS.some(([k]) => o[k]));
 }
 
 function renderResumeStatus() {
@@ -97,12 +152,13 @@ function collect() {
     if (path === "skills") setPath(state.profile, path, el.value.split(",").map((s) => s.trim()).filter(Boolean));
     else setPath(state.profile, path, el.value.trim());
   });
+  state.profile.education = collectEducation();
   $("#jsonError").textContent = "";
   try {
     const adv = JSON.parse($("#advancedJson").value || "{}");
-    for (const k of ["experience", "education", "projects", "certifications"]) if (Array.isArray(adv[k])) state.profile[k] = adv[k];
+    for (const k of ["experience", "projects", "certifications"]) if (Array.isArray(adv[k])) state.profile[k] = adv[k];
   } catch (e) {
-    $("#jsonError").textContent = "Invalid JSON — experience/education were not saved: " + e.message;
+    $("#jsonError").textContent = "Invalid JSON — experience/projects were not saved: " + e.message;
     $("#advancedJson").closest("details").open = true;
     return false;
   }
@@ -260,6 +316,7 @@ async function renderHistory() {
 
 // ---------- events ----------
 $("#saveAll").addEventListener("click", saveAll);
+$("#addEducation").addEventListener("click", () => $("#educationList").appendChild(eduRow()).querySelector("input").focus());
 $("[data-s=provider]").addEventListener("change", updateProviderUI);
 $$("[data-s]").forEach((el) => el.addEventListener("change", () => { collect(); chrome.storage.local.set({ settings: state.settings }); }));
 $("#resumeFile").addEventListener("change", (e) => handleFile(e.target.files[0]));

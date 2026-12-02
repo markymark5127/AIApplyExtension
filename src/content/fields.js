@@ -312,8 +312,10 @@
     ["country", /\bcountry\b(?! code)/],
     ["currentCompany", /current (company|employer)|most recent (company|employer)|^company$|^employer$/],
     ["currentTitle", /current (job )?title|current (role|position)|most recent (job )?title|^title$|^job title$/],
-    ["school", /^school$|^university$|school name|^college$|institution name/],
-    ["degree", /^degree$|degree type|highest degree/],
+    ["school", /^school$|^university$|^college$|^institution$|(school|university|college|institution) name|name of (your )?(school|university|college|institution)|college ?university|school ?university|^school or university/],
+    ["degree", /^degree$|degree type|highest degree|^degree (earned|obtained|received)/],
+    ["fieldOfStudy", /field of study|^major$|^major field|area of study|^discipline$|^concentration$|^program of study/],
+    ["eduEnd", /graduation (date|year|month)|expected graduation|year of graduation|date of graduation|^graduation$|^graduated$/],
     ["fullName", /^name$|full ?name|legal name|your name|candidate name|^name /],
   ];
 
@@ -337,8 +339,32 @@
     url: "portfolio",
   };
 
+  // Is this control inside an application's Education section?
+  function inEducationSection(el) {
+    if (/educat/i.test(`${el.name || ""} ${el.id || ""}`)) return true;
+    let node = el.parentElement;
+    for (let d = 0; d < 8 && node && node !== document.body; d++, node = node.parentElement) {
+      const attrs = [node.id, typeof node.className === "string" ? node.className : "", node.getAttribute("data-automation-id"), node.getAttribute("aria-label"), node.getAttribute("name")].join(" ");
+      if (/educat/i.test(attrs)) return true;
+      if (/experience|employment|work.?history/i.test(attrs)) return false;
+      const head = node.querySelector(":scope > legend, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > [role=heading]");
+      if (head) return /educat|school|universit|college/i.test(head.textContent);
+    }
+    return false;
+  }
+
   function classify(f) {
-    if (!["text", "email", "tel", "url", "textarea", "select", "combobox", "dropdown", "number"].includes(f.kind)) return null;
+    if (!["text", "email", "tel", "url", "textarea", "select", "combobox", "dropdown", "number", "date", "month"].includes(f.kind)) return null;
+    // Start/end dates of school: "Start date", "From", "End date year", "To"... only inside an Education section.
+    {
+      const label = norm(f.label);
+      const hay = [label, norm(humanize(f.el.name || "")), norm(humanize(f.el.id || ""))].join(" ");
+      if (label.length < 50 && /date|month|year|^from\b|^to\b|^start|^end|attended/.test(hay) && inEducationSection(f.el)) {
+        if (/\b(start|from|began|begin|beginning|attended from)\b/.test(hay)) return "eduStart";
+        if (/\b(end|to|until|graduat\w*|completion|completed|finish\w*)\b/.test(hay)) return "eduEnd";
+      }
+    }
+    if (["date", "month"].includes(f.kind)) return /graduat/.test(norm(f.label)) ? "eduEnd" : null;
     if (f.autocomplete && AUTOCOMPLETE[f.autocomplete]) return AUTOCOMPLETE[f.autocomplete];
     if (f.kind === "email") return "email";
     if (f.kind === "tel") return "phone";
@@ -386,8 +412,57 @@
       case "currentTitle": return exp0.title || "";
       case "school": return edu0.school || "";
       case "degree": return edu0.degree || "";
+      case "fieldOfStudy": return edu0.field || "";
+      case "eduStart": return edu0.start || "";
+      case "eduEnd": return /present|current/i.test(edu0.end || "") ? "" : edu0.end || "";
       default: return "";
     }
+  }
+
+  // ---------- dates ("Aug 2014", "2014-08", "08/2014", "May 2018", "Expected May 2027", "2018") ----------
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function parseLooseDate(s) {
+    s = String(s ?? "").trim();
+    if (!s || /^(present|current|now)$/i.test(s)) return null;
+    let m = s.match(/\b((?:19|20)\d{2})-(\d{1,2})\b/);
+    if (m) return { year: +m[1], month: +m[2] };
+    m = s.match(/\b(\d{1,2})\/(?:\d{1,2}\/)?((?:19|20)\d{2})\b/);
+    if (m) return { year: +m[2], month: +m[1] };
+    const y = s.match(/\b(19|20)\d{2}\b/);
+    if (!y) return null;
+    const lower = s.toLowerCase();
+    const mi = MONTHS.findIndex((n) => new RegExp(`\\b${n.slice(0, 3).toLowerCase()}`).test(lower));
+    if (mi < 0 && /\b(fall|autumn)\b/.test(lower)) return { year: +y[0], month: 9 };
+    if (mi < 0 && /\bspring\b/.test(lower)) return { year: +y[0], month: 5 };
+    if (mi < 0 && /\bsummer\b/.test(lower)) return { year: +y[0], month: 6 };
+    if (mi < 0 && /\bwinter\b/.test(lower)) return { year: +y[0], month: 12 };
+    return { year: +y[0], month: mi >= 0 ? mi + 1 : 0 };
+  }
+  // Ways to write a date for this particular control, best first.
+  function dateCandidates(raw, f) {
+    const d = parseLooseDate(raw);
+    if (!d) return [raw];
+    const hay = norm([f.label, humanize(f.el.name || ""), humanize(f.el.id || ""), f.placeholder || ""].join(" "));
+    const mm = d.month ? String(d.month).padStart(2, "0") : "";
+    const wantsMonth = /\bmonth\b|\bmm\b/.test(hay), wantsYear = /\byear\b|\byyyy\b/.test(hay);
+    if (wantsMonth && !wantsYear) return d.month ? [MONTHS[d.month - 1], MONTHS[d.month - 1].slice(0, 3), mm, String(d.month)] : [];
+    if (wantsYear && !wantsMonth) return [String(d.year)];
+    if (f.kind === "date") return [`${d.year}-${mm || "01"}-01`];
+    if (f.kind === "month") return [`${d.year}-${mm || "01"}`];
+    const ph = String(f.placeholder || "").toLowerCase();
+    if (/mm ?\/ ?yyyy/.test(ph) && mm) return [`${mm}/${d.year}`];
+    if (/mm ?\/ ?dd ?\/ ?yyyy/.test(ph)) return [`${mm || "01"}/01/${d.year}`];
+    if (/yyyy-mm/.test(ph) && mm) return [`${d.year}-${mm}`];
+    return [raw, d.month ? `${MONTHS[d.month - 1]} ${d.year}` : String(d.year), String(d.year)];
+  }
+
+  // Fill a classified profile field; dates are tried in each format the control might accept.
+  async function applyStandard(f, key, profile) {
+    const v = standardValue(key, profile);
+    if (!v) return false;
+    const candidates = key === "eduStart" || key === "eduEnd" ? dateCandidates(v, f) : [v];
+    for (const c of candidates) if (await applyValue(f, c)) return true;
+    return false;
   }
 
   // ---------- value setting (React/Vue safe) ----------
@@ -744,7 +819,7 @@
   }
 
   globalThis.AIApplyFields = {
-    collect, hasValue, classify, standardValue, applyValue, setFile, fileRole, readComboboxOptions,
+    collect, hasValue, classify, standardValue, applyStandard, applyValue, setFile, fileRole, readComboboxOptions,
     highlight, isVisible, norm, clip, sleep, bestMatch, refresh,
   };
 })();

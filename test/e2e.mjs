@@ -80,6 +80,14 @@ try {
   }));
   check("resume parsed into profile", parsed.first === "Jane" && parsed.city === "York", JSON.stringify({ first: parsed.first, city: parsed.city }));
   check("experience imported", parsed.adv.includes("Widgets Inc"));
+  const eduForm = await opt.evaluate(() => Object.fromEntries([...document.querySelectorAll(".edu-entry [data-e]")].map((i) => [i.dataset.e, i.value])));
+  check("education shown in the College / university form", eduForm.school === "York College of Pennsylvania" && eduForm.start === "Aug 2014" && eduForm.end === "May 2018", JSON.stringify(eduForm));
+  // Edit through the form and save: the change must reach storage.
+  await opt.$eval('.edu-entry [data-e="field"]', (i) => (i.value = "Computer Engineering"));
+  await opt.click("#saveAll");
+  await new Promise((r) => setTimeout(r, 300));
+  const savedEdu = await opt.evaluate(async () => (await chrome.storage.local.get("profile")).profile.education[0]);
+  check("education edits saved", savedEdu?.field === "Computer Engineering" && savedEdu.degree === "B.S.", JSON.stringify(savedEdu));
   const stored = await sw.evaluate(async () => (await chrome.storage.local.get("resume")).resume);
   check("resume file saved in extension storage", stored?.fileName === "sample-resume.pdf" && stored.text.includes("Jane"), stored?.fileName);
   await opt.setViewport({ width: 1100, height: 900 });
@@ -116,6 +124,7 @@ try {
       hear: document.getElementById("hear").dataset.value, vet: document.getElementById("vet-display").textContent,
       start: v("start"), deg: v("deg"),
       proud: v("proud"),
+      eduSchool: v("edu_school"), eduDisc: v("edu_disc"), eduSm: v("edu_sm"), eduSy: v("edu_sy"), eduEnd: v("edu_end"),
       why: v("why"), years: v("years"), tz: v("tz"), gender: v("gender"), agree: document.getElementById("agree").checked,
       resumeName: f("resume")?.name, resumeType: f("resume")?.type, resumeB64: await toB64(f("resume")),
       coverName: f("cover_letter")?.name, coverB64: await toB64(f("cover_letter")),
@@ -131,6 +140,9 @@ try {
   check("work authorization select (AI)", r.q1 === "1", r.q1);
   check("sponsorship radio (AI)", r.sponsor === "no", r.sponsor);
   check("free-text question (AI)", r.why.startsWith("Mock answer"), r.why.slice(0, 50));
+  check("education: school + discipline", r.eduSchool === "York College of Pennsylvania" && r.eduDisc === "Computer Engineering", `${r.eduSchool} / ${r.eduDisc}`);
+  check("education: start month select + year", r.eduSm === "8" && r.eduSy === "2014", `${r.eduSm}/${r.eduSy}`);
+  check("education: end date (month input)", r.eduEnd === "2018-05", r.eduEnd);
   check("AI answer lands in a field the page re-rendered", r.proud.startsWith("Mock answer"), r.proud.slice(0, 50));
   check("number question (AI)", r.years === "8", r.years);
   check("custom combobox (AI)", r.tz === "Eastern Time (ET)", r.tz);

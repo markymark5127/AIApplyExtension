@@ -307,8 +307,7 @@
         continue;
       }
       if (key) {
-        const v = F.standardValue(key, profile);
-        if (v && (await F.applyValue(f, v))) { F.highlight(f.el); report.filled++; continue; }
+        if (await F.applyStandard(f, key, profile)) { F.highlight(f.el); report.filled++; continue; }
         if (key === "middleName") continue;
       }
       pending.push({ f });
