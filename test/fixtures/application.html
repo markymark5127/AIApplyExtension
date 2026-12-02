@@ -52,6 +52,30 @@
       <div id="tz-list" role="listbox" class="combo-list" hidden></div>
     </div>
 
+    <!-- Button-triggered listbox (Workday / Headless UI / Radix style): no form control at all -->
+    <div class="field"><label id="hear-label">How did you hear about us? *</label>
+      <button type="button" id="hear" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="hear-label" aria-required="true">Select One</button>
+    </div>
+
+    <!-- react-select style: read-only input, value shown in a sibling div, menu portalled to <body> -->
+    <div class="field"><label for="vet-input">Veteran status</label>
+      <div class="rs__control" id="vet-control"><div class="rs__placeholder" id="vet-display">Select...</div>
+        <input id="vet-input" role="combobox" aria-expanded="false" aria-autocomplete="list" readonly inputmode="none" style="width:1px;opacity:0" />
+      </div>
+    </div>
+
+    <!-- Native select hidden behind a styled widget (Chosen-like) -->
+    <div class="field"><label for="start">When can you start?</label>
+      <select id="start" name="start" style="display:none"><option value=""></option><option value="now">Immediately</option><option value="2w">In 2 weeks</option><option value="1m">In a month</option></select>
+      <div class="fake-select" aria-hidden="true">Choose…</div>
+    </div>
+
+    <!-- datalist suggestions -->
+    <div class="field"><label for="deg">Highest level of education completed</label>
+      <input id="deg" name="degree_level" type="text" list="deg-list" />
+      <datalist id="deg-list"><option value="High school"></option><option value="Associate's degree"></option><option value="Bachelor's degree"></option><option value="Master's degree"></option></datalist>
+    </div>
+
     <div class="field"><label for="gender">Gender</label>
       <select id="gender" name="gender"><option value="">Please select</option><option>Male</option><option>Female</option><option>Decline To Self Identify</option></select>
     </div>
@@ -75,6 +99,33 @@
     tz.addEventListener('mousedown', () => render(tz.value));
     tz.addEventListener('keydown', e => { if (e.key === 'ArrowDown') render(tz.value); if (e.key === 'Escape') list.hidden = true; });
     tz.addEventListener('input', () => render(tz.value));
+
+    // Button listbox: opens on click only, list portalled to <body>, options are <li role=option>
+    const hear = document.getElementById('hear');
+    hear.addEventListener('click', () => {
+      if (hear.getAttribute('aria-expanded') === 'true') { document.getElementById('hear-list')?.remove(); hear.setAttribute('aria-expanded', 'false'); return; }
+      const ul = document.createElement('ul'); ul.id = 'hear-list'; ul.setAttribute('role', 'listbox'); ul.className = 'combo-list';
+      ['Company website', 'LinkedIn', 'Referral', 'Job board'].forEach(t => {
+        const li = document.createElement('li'); li.setAttribute('role', 'option'); li.textContent = t;
+        li.addEventListener('click', () => { hear.textContent = t; hear.dataset.value = t; ul.remove(); hear.setAttribute('aria-expanded', 'false'); });
+        ul.appendChild(li);
+      });
+      document.body.appendChild(ul); hear.setAttribute('aria-controls', 'hear-list'); hear.setAttribute('aria-expanded', 'true');
+    });
+
+    // react-select-like: opens on mousedown on the control, options are divs with an "__option" class and no role
+    const vetControl = document.getElementById('vet-control'), vetDisplay = document.getElementById('vet-display');
+    vetControl.addEventListener('mousedown', () => {
+      if (document.getElementById('vet-menu')) return;
+      const menu = document.createElement('div'); menu.id = 'vet-menu'; menu.className = 'rs__menu';
+      ['I am a protected veteran', 'I am not a protected veteran', 'I prefer not to answer'].forEach(t => {
+        const o = document.createElement('div'); o.className = 'rs__option'; o.textContent = t;
+        o.addEventListener('click', () => { vetDisplay.textContent = t; vetDisplay.className = 'rs__single-value'; menu.remove(); });
+        menu.appendChild(o);
+      });
+      document.body.appendChild(menu);
+    });
+
     document.getElementById('app').addEventListener('submit', e => { e.preventDefault(); window.__submitted = true; });
   </script>
 </body>

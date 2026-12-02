@@ -113,6 +113,8 @@ try {
       location: document.querySelector('[name="job_application[location]"]').value,
       linkedin: v("li"), web: v("web"), state: v("state"),
       q1: v("q1"), sponsor: document.querySelector('input[name=sponsor]:checked')?.value,
+      hear: document.getElementById("hear").dataset.value, vet: document.getElementById("vet-display").textContent,
+      start: v("start"), deg: v("deg"),
       why: v("why"), years: v("years"), tz: v("tz"), gender: v("gender"), agree: document.getElementById("agree").checked,
       resumeName: f("resume")?.name, resumeType: f("resume")?.type, resumeB64: await toB64(f("resume")),
       coverName: f("cover_letter")?.name, coverB64: await toB64(f("cover_letter")),
@@ -130,6 +132,10 @@ try {
   check("free-text question (AI)", r.why.startsWith("Mock answer"), r.why.slice(0, 50));
   check("number question (AI)", r.years === "8", r.years);
   check("custom combobox (AI)", r.tz === "Eastern Time (ET)", r.tz);
+  check("button-triggered listbox (AI)", r.hear === "LinkedIn", r.hear);
+  check("react-select style read-only combobox (AI)", r.vet === "I am not a protected veteran", r.vet);
+  check("native select hidden behind styled widget (AI)", r.start === "2w", r.start);
+  check("datalist suggestion input (AI)", r.deg === "Bachelor's degree", r.deg);
   check("EEO select", r.gender === "Decline To Self Identify", r.gender);
   check("acknowledgement checkbox", r.agree === true);
   check("tailored resume PDF attached", r.resumeName === "Jane_Q_Developer_Resume_Acme_Robotics.pdf" && r.resumeType === "application/pdf", r.resumeName);

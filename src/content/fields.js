@@ -134,6 +134,15 @@
       .trim();
   }
 
+  // Inputs that act as dropdown triggers (react-select, Workday, MUI Autocomplete, ...).
+  function isComboInput(el) {
+    const hp = el.getAttribute("aria-haspopup");
+    return el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list" || hp === "listbox" || (hp === "true" && el.hasAttribute("aria-expanded"));
+  }
+
+  // Non-input elements that open a list of options (button/div based dropdowns).
+  const TRIGGER_SEL = '[role=combobox], [aria-haspopup=listbox], button[aria-haspopup=true][aria-expanded], [aria-haspopup=true][role=button][aria-expanded]';
+
   function isRequired(el) {
     if (el.required || el.getAttribute("aria-required") === "true") return true;
     const lbl = el.labels?.[0]?.textContent || "";
@@ -147,19 +156,29 @@
     const radioGroups = new Map();
     const checkGroups = new Map();
 
+    const selects = new Set();
+
     const controls = root.querySelectorAll("input, textarea, select");
     for (const el of controls) {
-      if (el.disabled || el.readOnly) continue;
+      if (el.disabled) continue;
       if (el.closest(".aiapply-root")) continue;
       const type = (el.getAttribute("type") || el.tagName).toLowerCase();
       if (SKIP_TYPES.has(type)) continue;
+      const comboLike = el.tagName === "INPUT" && isComboInput(el);
+      // Read-only inputs are skipped, except non-searchable dropdowns (react-select renders a read-only input).
+      if (el.readOnly && !comboLike) continue;
 
       if (type === "file") {
         fields.push({ id: aid(el), kind: "file", el, label: getLabel(el), accept: el.accept || "", required: isRequired(el) });
         continue;
       }
       // Radios/checkboxes are often visually hidden behind custom styling; check their label instead.
-      const visTarget = (type === "radio" || type === "checkbox") && !isVisible(el) ? el.labels?.[0] || el.parentElement : el;
+      // Native selects hidden behind a styled widget (select2, Chosen, bootstrap-select) still drive the value.
+      // Tiny/transparent combobox inputs: check their wrapper.
+      const visTarget =
+        ((type === "radio" || type === "checkbox") && !isVisible(el)) ? el.labels?.[0] || el.parentElement
+        : (el.tagName === "SELECT" || comboLike) && !isVisible(el) ? el.parentElement
+        : el;
       if (!visTarget || !isVisible(visTarget)) continue;
 
       if (type === "radio") {
@@ -183,20 +202,41 @@
           .filter((o) => !isPlaceholderOption(o))
           .map((o) => clip(o.textContent, 120))
           .filter(Boolean);
+        if (!options.length) continue;
+        selects.add(el);
         fields.push({ id: aid(el), kind: "select", el, label: getLabel(el), options, required: isRequired(el) });
         continue;
       }
-      const isCombo = el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list";
+      // <input list="..."> with a <datalist> of suggestions
+      const datalist = el.list && !comboLike ? [...el.list.options].map((o) => clip(o.value || o.label, 120)).filter(Boolean).slice(0, 200) : null;
       fields.push({
         id: aid(el),
-        kind: isCombo ? "combobox" : el.tagName === "TEXTAREA" ? "textarea" : type === "text" || type === "input" ? "text" : type,
+        kind: comboLike ? "combobox" : el.tagName === "TEXTAREA" ? "textarea" : type === "text" || type === "input" ? "text" : type,
         el,
+        ...(datalist?.length ? { options: datalist, datalist: true } : {}),
         label: getLabel(el),
         placeholder: el.placeholder || "",
         autocomplete: (el.getAttribute("autocomplete") || "").toLowerCase(),
         maxLength: el.maxLength > 0 ? el.maxLength : undefined,
         required: isRequired(el),
       });
+    }
+
+    // Custom dropdowns with no form control inside (Workday, Ashby, Headless UI, Radix, MUI Select, ...).
+    const triggers = [];
+    for (const el of root.querySelectorAll(TRIGGER_SEL)) {
+      if (el.matches("input,select,textarea")) continue;
+      if (el.closest(".aiapply-root,[role=listbox],[role=option],[role=menu]")) continue;
+      if (el.getAttribute("aria-disabled") === "true" || el.disabled) continue;
+      if (el.querySelector("input:not([type=hidden]),select,textarea")) continue; // its inner control is collected above
+      if (triggers.some((t) => t.contains(el) || el.contains(t))) continue;
+      if (!isVisible(el)) continue;
+      // Widget that only mirrors a native <select> we already handle.
+      let anc = el.parentElement, mirrors = false;
+      for (let d = 0; d < 3 && anc && !mirrors; d++, anc = anc.parentElement) mirrors = [...anc.children].some((c) => selects.has(c));
+      if (mirrors) continue;
+      triggers.push(el);
+      fields.push({ id: aid(el), kind: "dropdown", el, label: getLabel(el), required: isRequired(el) });
     }
 
     for (const els of radioGroups.values()) {
@@ -227,9 +267,29 @@
       }
       case "file":
         return f.el.files && f.el.files.length > 0;
+      case "combobox":
+      case "dropdown":
+        return !isPlaceholderText(displayText(f.el));
       default:
         return String(f.el.value || "").trim().length > 0;
     }
+  }
+
+  // What a custom dropdown currently shows as its selection.
+  function displayText(el) {
+    if (el.tagName !== "INPUT") return clip(el.innerText || el.textContent, 200);
+    if (String(el.value || "").trim()) return el.value;
+    // react-select & friends render the chosen value next to an empty input.
+    let node = el.parentElement;
+    for (let d = 0; d < 5 && node && node !== document.body; d++, node = node.parentElement) {
+      const v = node.querySelector('[class*="singleValue"],[class*="single-value"],[class*="multiValue"],[class*="multi-value"],.select2-selection__rendered,[class*="selected-value"],.MuiChip-label');
+      if (v) return clip(v.textContent, 200);
+    }
+    return "";
+  }
+  function isPlaceholderText(t) {
+    const n = norm(t);
+    return !n || /^(select|choose|please|pick|search|start typing|type to|none selected|nothing selected|no selection)\b/.test(n);
   }
 
   // ---------- classification of standard profile fields ----------
@@ -278,7 +338,7 @@
   };
 
   function classify(f) {
-    if (!["text", "email", "tel", "url", "textarea", "select", "combobox", "number"].includes(f.kind)) return null;
+    if (!["text", "email", "tel", "url", "textarea", "select", "combobox", "dropdown", "number"].includes(f.kind)) return null;
     if (f.autocomplete && AUTOCOMPLETE[f.autocomplete]) return AUTOCOMPLETE[f.autocomplete];
     if (f.kind === "email") return "email";
     if (f.kind === "tel") return "phone";
@@ -408,42 +468,180 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Custom dropdowns (react-select, Workday, etc.): open, read visible options, pick one.
-  async function openCombobox(el) {
-    el.focus();
-    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
-    await sleep(250);
+  // ---------- custom dropdowns (react-select, Workday, Ashby, MUI, Radix, Headless UI, select2, ...) ----------
+  const OPTION_SEL = "[role=option],[role=menuitemradio],[role=menuitem]";
+  const OPTION_FALLBACK_SEL = '[role=listbox] li,[class*="menu"] [class*="option"],[class*="dropdown"] li,[class*="results"] li,.select2-results__option,.chosen-results li';
+  const NON_OPTION = /^(no (options|results|matches)|loading|searching|type to search|start typing)/;
+
+  function fire(el, type) {
+    const init = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: /down$/.test(type) ? 1 : 0 };
+    const ev = type.startsWith("pointer") && typeof PointerEvent === "function" ? new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, init);
+    el.dispatchEvent(ev);
   }
-  function visibleOptions(el) {
-    const listId = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
-    const scope = (listId && document.getElementById(listId)) || document;
-    return [...scope.querySelectorAll('[role=option]')].filter(isVisible);
+  function press(el, key) {
+    const codes = { ArrowDown: 40, Enter: 13, Escape: 27, " ": 32 };
+    const init = { key, code: key === " " ? "Space" : key, keyCode: codes[key], which: codes[key], bubbles: true, cancelable: true };
+    el.dispatchEvent(new KeyboardEvent("keydown", init));
+    el.dispatchEvent(new KeyboardEvent("keyup", init));
   }
-  async function readComboboxOptions(el) {
-    await openCombobox(el);
-    const opts = visibleOptions(el).map((o) => clip(o.textContent, 120)).slice(0, 60);
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+  function realClick(el) {
+    fire(el, "pointerover"); fire(el, "mouseover"); fire(el, "mousemove");
+    fire(el, "pointerdown"); fire(el, "mousedown");
+    fire(el, "pointerup"); fire(el, "mouseup");
+    fire(el, "click");
+  }
+  // Set an input's value like typing would, without blurring (blur closes most dropdowns).
+  function typeInto(el, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    el.focus({ preventScroll: true });
+    if (setter) setter.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  const optText = (o) => clip(o.innerText || o.textContent, 120);
+
+  function outermost(list) {
+    return list.filter((o) => !list.some((p) => p !== o && p.contains(o)));
+  }
+  function usable(o) {
+    return isVisible(o) && !o.closest(".aiapply-root") && o.getAttribute("aria-disabled") !== "true" && !NON_OPTION.test(norm(optText(o))) && optText(o);
+  }
+  function allVisibleOptions(scope = document) {
+    let opts = [...scope.querySelectorAll(OPTION_SEL)].filter(usable);
+    if (!opts.length) opts = [...scope.querySelectorAll(OPTION_FALLBACK_SEL)].filter(usable);
+    return outermost(opts);
+  }
+  // Options belonging to this dropdown: its aria-controls list if any, else options that appeared after opening it.
+  function visibleOptions(el, before) {
+    const ids = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns"), el.closest("[aria-controls]")?.getAttribute("aria-controls")]
+      .join(" ").split(/\s+/).filter(Boolean);
+    for (const id of ids) {
+      const scope = document.getElementById(id);
+      if (scope) {
+        const o = allVisibleOptions(scope);
+        if (o.length) return o;
+      }
+    }
+    const opts = allVisibleOptions();
+    // Options that were already showing belong to some other dropdown left open.
+    return before ? opts.filter((o) => !before.has(o)) : opts;
+  }
+
+  // Options each dropdown last showed, in case its menu didn't close (some ignore Escape/blur).
+  const lastOptions = new WeakMap();
+  function stillOpen(el) {
+    const prev = (lastOptions.get(el) || []).filter((o) => o.isConnected && usable(o));
+    return prev.length ? prev : null;
+  }
+
+  // Try progressively stronger ways of opening, stopping as soon as options show (so toggles aren't closed again).
+  async function openDropdown(el, before = new Set(allVisibleOptions())) {
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
+    const steps = [
+      () => { fire(el, "pointerdown"); fire(el, "mousedown"); },
+      () => { fire(el, "pointerup"); fire(el, "mouseup"); fire(el, "click"); },
+      () => press(el, "ArrowDown"),
+      () => { if (el.tagName !== "INPUT") press(el, "Enter"); },
+      () => { if (el.tagName !== "INPUT") press(el, " "); },
+    ];
+    for (const step of steps) {
+      step();
+      await sleep(220);
+      const opts = visibleOptions(el, before);
+      if (opts.length) {
+        lastOptions.set(el, opts);
+        return opts;
+      }
+      const prev = stillOpen(el);
+      if (prev) return prev;
+    }
+    return [];
+  }
+  async function closeDropdown(el) {
+    const active = document.activeElement;
+    if (active && active !== el && active !== document.body) press(active, "Escape");
+    press(el, "Escape");
     el.blur();
     await sleep(80);
+  }
+
+  async function readComboboxOptions(el) {
+    const opts = (await openDropdown(el)).map(optText).filter(Boolean).slice(0, 80);
+    await closeDropdown(el);
     return opts;
   }
-  async function pickCombobox(el, answer) {
+
+  async function choose(opt) {
+    opt.scrollIntoView({ block: "nearest" });
+    realClick(opt);
+    await sleep(150);
+  }
+
+  // Button/div dropdowns and read-only combobox inputs: open, pick, and use an in-popup search box if there is one.
+  async function pickDropdown(el, answer) {
     for (const a of expandAnswer(answer)) {
-      setNativeValue(el, a);
-      await openCombobox(el);
-      setNativeValue(el, a);
-      await sleep(350);
-      const opts = visibleOptions(el);
-      const i = bestMatch(opts.map((o) => o.textContent), a);
+      const before = new Set(allVisibleOptions());
+      let opts = await openDropdown(el, before);
+      let i = bestMatch(opts.map(optText), a);
+      if (i < 0) {
+        const search = document.activeElement;
+        if (search && search !== el && search.tagName === "INPUT" && !search.readOnly) {
+          typeInto(search, a);
+          await sleep(450);
+          opts = visibleOptions(el, before);
+          i = bestMatch(opts.map(optText), a);
+        }
+      }
       if (i >= 0) {
-        opts[i].dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-        opts[i].click();
-        await sleep(100);
+        await choose(opts[i]);
+        return true;
+      }
+      await closeDropdown(el);
+    }
+    return false;
+  }
+
+  // Searchable comboboxes: type to filter, then click the best option. Falls back to the unfiltered list.
+  async function pickCombobox(el, answer) {
+    if (el.readOnly) return pickDropdown(el, answer);
+    let sawOptions = false;
+    for (const a of expandAnswer(answer)) {
+      const before = new Set(allVisibleOptions());
+      typeInto(el, a);
+      await sleep(400);
+      let opts = visibleOptions(el, before);
+      if (!opts.length) {
+        await openDropdown(el, before);
+        typeInto(el, a);
+        await sleep(400);
+        opts = visibleOptions(el, before);
+      }
+      // The full answer may filter everything out ("Yes, I am authorized" vs "Yes"): show the whole list.
+      if (!opts.length || bestMatch(opts.map(optText), a) < 0) {
+        typeInto(el, "");
+        await sleep(200);
+        const all = visibleOptions(el, before);
+        opts = all.length ? all : await openDropdown(el, before);
+      }
+      sawOptions ||= opts.length > 0;
+      const i = bestMatch(opts.map(optText), a);
+      if (i >= 0) {
+        await choose(opts[i]);
         return true;
       }
     }
-    // Free-text combobox (e.g. location autocomplete with no match): leave typed value.
+    if (sawOptions) {
+      // A list of fixed choices with no match: don't leave junk text behind.
+      typeInto(el, "");
+      await closeDropdown(el);
+      return false;
+    }
+    // Free-text combobox (no suggestions at all): keep the typed value.
+    typeInto(el, String(answer));
+    el.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
     return String(el.value || "").length > 0;
   }
 
@@ -473,7 +671,9 @@
         return any;
       }
       case "combobox":
-        return pickCombobox(f.el, String(value));
+        return pickCombobox(f.el, Array.isArray(value) ? String(value[0]) : String(value));
+      case "dropdown":
+        return pickDropdown(f.el, Array.isArray(value) ? String(value[0]) : String(value));
       case "date": {
         const d = new Date(value);
         const v = /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : isNaN(d) ? "" : d.toISOString().slice(0, 10);
@@ -489,6 +689,10 @@
       }
       default: {
         let v = Array.isArray(value) ? value.join(", ") : String(value);
+        if (f.datalist) {
+          const i = bestMatch(f.options, v);
+          if (i >= 0) v = f.options[i];
+        }
         if (f.maxLength && v.length > f.maxLength) v = v.slice(0, f.maxLength);
         setNativeValue(f.el, v);
         return true;
@@ -521,6 +725,7 @@
     let target = el;
     if (el.type === "radio") target = el.closest("fieldset,[role=radiogroup]") || el.closest("label") || el;
     else if (el.type === "checkbox") target = el.closest("label") || el;
+    else if (!isVisible(el)) target = el.nextElementSibling && isVisible(el.nextElementSibling) ? el.nextElementSibling : el.parentElement || el;
     target.classList.add(ok ? "aiapply-filled" : "aiapply-review");
   }
 

@@ -32,6 +32,10 @@ export function fakeAI(prompt) {
         if (/sponsor/.test(l)) answers[q.id] = q.options.find((o) => /^no/i.test(o));
         else if (/authorized/.test(l)) answers[q.id] = q.options.find((o) => /^yes/i.test(o));
         else if (/gender/.test(l)) answers[q.id] = q.options.find((o) => /decline/i.test(o)) || q.options[0];
+        else if (/hear about/.test(l)) answers[q.id] = q.options.find((o) => /linkedin/i.test(o)) || q.options[0];
+        else if (/veteran/.test(l)) answers[q.id] = q.options.find((o) => /not a protected/i.test(o)) || q.options[0];
+        else if (/start/.test(l)) answers[q.id] = q.options.find((o) => /2 weeks/i.test(o)) || q.options[0];
+        else if (/education/.test(l)) answers[q.id] = q.options.find((o) => /bachelor/i.test(o)) || q.options[0];
         else if (/time zone/.test(l)) answers[q.id] = q.options.find((o) => /eastern/i.test(o)) || q.options[0];
         else answers[q.id] = q.type === "checkbox-group" ? [q.options[0]] : q.options[0];
       } else if (q.type === "checkbox") answers[q.id] = true;

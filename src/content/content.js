@@ -303,7 +303,7 @@
       for (const { f } of questions) {
         const q = { id: f.id, label: f.label, type: f.kind, required: !!f.required };
         if (f.options) q.options = f.options;
-        if (f.kind === "combobox") {
+        if (f.kind === "combobox" || f.kind === "dropdown") {
           const opts = await F.readComboboxOptions(f.el).catch(() => []);
           if (opts.length) q.options = opts;
         }

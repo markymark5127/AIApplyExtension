@@ -128,7 +128,8 @@ export async function answerQuestions(settings, ctx, job, questions) {
 ${jobBlock(job)}
 
 Answer each application question below. Rules:
-- For "select" and "radio" questions, the value MUST be copied exactly from that question's "options".
+- For "select", "radio", "combobox" and "dropdown" questions that have "options", the value MUST be copied exactly from that question's "options". A "combobox" without options accepts free text.
+- A "text" question with "options" lists suggestions: prefer one of them when it fits.
 - For "checkbox-group", return an array of option strings copied exactly from "options".
 - For a single "checkbox" (e.g. "I agree", "I acknowledge"), return true or false. Return true for acknowledgements/consents to terms and privacy policies.
 - For voluntary demographic (EEO) questions, use the candidate's stated answer, mapped to the closest option.
