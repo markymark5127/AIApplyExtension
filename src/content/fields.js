@@ -721,6 +721,20 @@
     return allFileFields.length === 1 ? "resume" : null;
   }
 
+  // The page may have re-rendered since the field was found (React/Vue forms often replace inputs after
+  // other fields change). Find the live element again: same aiapply id, else same kind + label.
+  function refresh(f) {
+    const els = f.els || [f.el];
+    if (els.every((e) => e.isConnected)) return f;
+    const fresh = collect();
+    return (
+      fresh.find((g) => g.id === f.id && g.kind === f.kind) ||
+      fresh.find((g) => g.kind === f.kind && norm(g.label) === norm(f.label)) ||
+      fresh.find((g) => norm(g.label) === norm(f.label)) ||
+      null
+    );
+  }
+
   function highlight(el, ok = true) {
     let target = el;
     if (el.type === "radio") target = el.closest("fieldset,[role=radiogroup]") || el.closest("label") || el;
@@ -731,6 +745,6 @@
 
   globalThis.AIApplyFields = {
     collect, hasValue, classify, standardValue, applyValue, setFile, fileRole, readComboboxOptions,
-    highlight, isVisible, norm, clip, sleep, bestMatch,
+    highlight, isVisible, norm, clip, sleep, bestMatch, refresh,
   };
 })();

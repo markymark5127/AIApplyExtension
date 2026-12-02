@@ -219,6 +219,36 @@
     return null;
   }
 
+  // Accept the answer shapes models actually return: {id: value}, {answers: {...}}, [{id, value}], or keyed by label.
+  function normalizeAnswers(raw, batch) {
+    let a = raw;
+    while (a && typeof a === "object" && !Array.isArray(a) && a.answers && typeof a.answers === "object") a = a.answers;
+    const out = {};
+    if (Array.isArray(a)) {
+      a.forEach((item, i) => {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const id = item.id ?? item.question_id ?? item.questionId ?? item.qid;
+          const value = item.value ?? item.answer ?? item.response;
+          out[id ?? batch[i]?.id] = value;
+        } else if (batch[i]) out[batch[i].id] = item;
+      });
+      return out;
+    }
+    if (!a || typeof a !== "object") return out;
+    const ids = new Set(batch.map((q) => q.id));
+    const byLabel = new Map(batch.map((q) => [F.norm(q.label), q.id]));
+    for (const [k, v] of Object.entries(a)) {
+      if (ids.has(k)) out[k] = v;
+      else if (byLabel.has(F.norm(k))) out[byLabel.get(F.norm(k))] = v;
+      else {
+        // Truncated or reworded label: closest question by label
+        const i = F.bestMatch(batch.map((q) => q.label), k);
+        if (i >= 0 && !(batch[i].id in out)) out[batch[i].id] = v;
+      }
+    }
+    return out;
+  }
+
   let coverLetterPromise = null;
   function getCoverLetter(job) {
     coverLetterPromise ||= send("ai:coverLetter", { job }).catch((e) => {
@@ -313,16 +343,22 @@
         payload.push(q);
       }
       const byId = new Map(questions.map(({ f }) => [f.id, f]));
+      const unplaced = [];
       for (let i = 0; i < payload.length; i += 35) {
         const batch = payload.slice(i, i + 35);
         try {
-          const answers = await send("ai:answerQuestions", { job, questions: batch });
-          for (const [id, value] of Object.entries(answers || {})) {
-            const f = byId.get(id);
-            if (!f) continue;
+          const answers = normalizeAnswers(await send("ai:answerQuestions", { job, questions: batch }), batch);
+          if (!Object.keys(answers).length) report.errors.push("the AI returned no usable answers");
+          for (const [id, value] of Object.entries(answers)) {
+            const orig = byId.get(id);
+            if (!orig || value === "" || value == null) continue;
+            const f = F.refresh(orig);
             try {
-              if (await F.applyValue(f, value)) { F.highlight(f.el); report.filled++; }
-              else if (f.required) F.highlight(f.el, false);
+              if (f && (await F.applyValue(f, value))) { F.highlight(f.el); report.filled++; }
+              else {
+                unplaced.push(F.clip(orig.label, 40));
+                if (f?.required) F.highlight(f.el, false);
+              }
             } catch (e) {
               report.errors.push(`"${F.clip(f.label, 40)}": ${e.message}`);
             }
@@ -332,6 +368,7 @@
           break;
         }
       }
+      if (unplaced.length) report.errors.push(`couldn't place ${unplaced.length} AI answer${unplaced.length === 1 ? "" : "s"} (e.g. "${unplaced[0]}")`);
     } else if (questions.length && !aiReady) {
       questions.forEach(({ f }) => f.required && F.highlight(f.el, false));
       report.errors.push("Add an API key in settings to answer custom questions");
