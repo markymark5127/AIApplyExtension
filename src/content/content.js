@@ -261,6 +261,11 @@
   }
 
   async function fill(job) {
+    // Open collapsed sections first; their fields are hidden and would be skipped.
+    if (F.expandSections()) {
+      await F.sleep(300);
+      await F.waitForQuiet(600, 4000);
+    }
     let fields = F.collect();
     if (!fields.length) return null;
 

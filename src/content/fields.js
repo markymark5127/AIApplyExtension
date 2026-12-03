@@ -822,6 +822,34 @@
     );
   }
 
+  // Open collapsed sections so their fields can be found. Clicks only "Expand all" links and collapsed
+  // section toggles: never menus, dropdowns, nav, or buttons that add/remove/submit/navigate.
+  const UNSAFE_TOGGLE = /\b(add|new|remove|delete|clear|next|continue|back|previous|submit|apply|save|cancel|sign|log ?(in|out)|menu|options|language|filter|sort|share|cookie|close)\b/;
+  function expandSections(root = document) {
+    let clicked = 0;
+    const click = (el) => { try { el.click(); clicked++; } catch {} };
+    for (const d of root.querySelectorAll("details:not([open])")) {
+      if (d.closest(".aiapply-root,nav,header,footer") || !d.querySelector("input,select,textarea") && !d.querySelector("summary")) continue;
+      d.open = true;
+      clicked++;
+    }
+    const clickable = 'a,button,[role=button],[tabindex="0"]';
+    const expandAll = [...root.querySelectorAll(clickable)].filter((el) => isVisible(el) && /^\W*expand all\b/.test(norm(el.textContent)) && el.textContent.length < 60);
+    expandAll.forEach(click);
+    if (!expandAll.length) {
+      for (const el of root.querySelectorAll('button[aria-expanded="false"],[role=button][aria-expanded="false"],a[aria-expanded="false"]')) {
+        if (!isVisible(el)) continue;
+        if (el.closest(".aiapply-root,nav,header,footer,[role=navigation],[role=menu],[role=menubar],[role=listbox],[role=dialog]")) continue;
+        if (el.hasAttribute("aria-haspopup") || /combobox|menu|tab|option/.test(el.getAttribute("role") || "")) continue;
+        if (/dropdown|menu|navbar|select/i.test(el.className?.baseVal ?? el.className ?? "")) continue;
+        const text = norm(el.textContent || el.getAttribute("aria-label") || el.title);
+        if (!text || text.length > 80 || UNSAFE_TOGGLE.test(text)) continue;
+        click(el);
+      }
+    }
+    return clicked;
+  }
+
   // Resolve once the page has stopped changing for quietMs (or after maxMs), e.g. after an upload that the
   // site processes and answers by re-rendering the form.
   function waitForQuiet(quietMs = 1200, maxMs = 12000) {
@@ -845,6 +873,6 @@
 
   globalThis.AIApplyFields = {
     collect, hasValue, classify, standardValue, applyStandard, applyValue, setFile, fileRole, readComboboxOptions,
-    highlight, isVisible, norm, clip, sleep, waitForQuiet, bestMatch, refresh,
+    highlight, isVisible, norm, clip, sleep, waitForQuiet, expandSections, bestMatch, refresh,
   };
 })();
