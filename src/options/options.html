@@ -110,7 +110,8 @@
           </select>
         </label>
         <label><span id="keyLabel">API key</span><input data-s="apiKey" type="password" autocomplete="off" placeholder="sk-…" /></label>
-        <label>Model<input data-s="model" id="modelInput" /></label>
+        <label>Model <span class="muted">(resume parsing and tailoring)</span><input data-s="model" id="modelInput" /></label>
+        <label>Fast model <span class="muted">(form answers and cover letters)</span><input data-s="fastModel" id="fastModelInput" /></label>
         <label id="baseUrlWrap">Base URL<input data-s="baseUrl" id="baseUrlInput" /></label>
       </div>
       <div id="bridgeHelp" class="help">
@@ -120,14 +121,15 @@
           <li>Start the bridge from this repo: <code>node bridge/claude-bridge.mjs</code> (or <code>bash bridge/install-linux.sh</code> to run it automatically at login)</li>
           <li>Paste the <em>bridge token</em> it prints into the field above, then click Test connection.</li>
         </ol>
-        Model can be <code>sonnet</code> (default), <code>opus</code>, or <code>haiku</code>. Usage counts toward your Claude plan's limits. Personal use only.
+        Models can be <code>sonnet</code>, <code>opus</code>, or <code>haiku</code> (defaults: <code>sonnet</code> for tailoring, <code>haiku</code> for answers and cover letters). Usage counts toward your Claude plan's limits. Personal use only.
       </div>
       <div class="row"><button id="testAI" class="secondary">Test connection</button><span id="testResult" class="status"></span></div>
     </section>
 
     <section id="behavior" class="card">
       <h2>5. Behavior</h2>
-      <label class="check"><input type="checkbox" data-s="tailorResume" /> Tailor my resume to each job before uploading it</label>
+      <label class="check"><input type="checkbox" data-s="tailorResume" /> Tailor my resume to every job automatically before uploading it</label>
+      <p class="muted">Tailoring is the biggest AI cost. With this off, open the AI Apply popup and click “Download tailored resume” on the jobs you care about: the next fill on that job attaches the tailored version.</p>
       <label class="check"><input type="checkbox" data-s="uploadCoverLetter" /> Generate a cover letter when the application asks for one</label>
       <label class="check"><input type="checkbox" data-s="answerWithAI" /> Answer custom application questions with AI</label>
       <label class="check"><input type="checkbox" data-s="overwriteFilled" /> Overwrite fields that already have a value</label>

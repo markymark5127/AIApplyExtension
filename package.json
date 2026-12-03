@@ -1,6 +1,6 @@
 {
   "name": "ai-apply-extension",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Chrome extension that autofills job applications, tailors your resume, and writes cover letters with AI.",
   "scripts": {

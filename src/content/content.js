@@ -201,14 +201,16 @@
   async function buildResumeFile(state, job, errors) {
     const { settings, profile, resume } = state;
     const aiReady = settings.apiKey || settings.provider === "openai-compatible";
-    if (settings.tailorResume && aiReady && job?.description) {
+    if (aiReady && job?.description) {
       try {
-        const tailored = await send("ai:tailorResume", { job });
+        // Automatic tailoring is opt-in; otherwise use a resume tailored for this job from the popup, if any.
+        const tailored = await send("ai:tailorResume", { job, cachedOnly: !settings.tailorResume });
+        if (!tailored) throw null;
         const merged = { ...profile, ...tailored, email: profile.email || tailored.email, phone: profile.phone || tailored.phone, name: profile.name || tailored.name };
         const blob = globalThis.AIApplyPDF.resumeToPdf(merged);
         return new File([blob], docName(merged, "Resume", job), { type: "application/pdf" });
       } catch (e) {
-        errors.push("Resume tailoring failed, used your original: " + e.message);
+        if (e) errors.push("Resume tailoring failed, used your original: " + e.message);
       }
     }
     if (resume?.dataBase64) return base64ToFile(resume.dataBase64, resume.fileName || "Resume.pdf", resume.mimeType || "application/pdf");

@@ -4,8 +4,9 @@
     provider: "claude-code", // "anthropic" | "claude-code" | "openai" | "openai-compatible"
     apiKey: "",
     model: "",
+    fastModel: "", // cheaper model for form answers and cover letters; "" = DEFAULT_FAST_MODELS
     baseUrl: "", // for openai-compatible (Ollama: http://localhost:11434/v1, LM Studio, OpenRouter...)
-    tailorResume: true,
+    tailorResume: false, // opt-in: tailoring every application is the biggest token cost
     uploadCoverLetter: true,
     answerWithAI: true,
     overwriteFilled: false,
@@ -18,6 +19,13 @@
     "claude-code": "sonnet",
     openai: "gpt-4.1-mini",
     "openai-compatible": "llama3.1",
+  };
+
+  // Used for form answers and cover letters. openai-compatible has no default: it uses the main model.
+  const DEFAULT_FAST_MODELS = {
+    anthropic: "claude-haiku-5-5",
+    "claude-code": "haiku",
+    openai: "gpt-4.1-mini",
   };
 
   // Answers to common screening questions that can't be read off a resume.
@@ -65,5 +73,5 @@
     "openai-compatible": "http://localhost:11434/v1",
   };
 
-  globalThis.AIApplyDefaults = { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_BASE_URLS, DEFAULT_PREFERENCES, EMPTY_PROFILE };
+  globalThis.AIApplyDefaults = { DEFAULT_SETTINGS, DEFAULT_MODELS, DEFAULT_FAST_MODELS, DEFAULT_BASE_URLS, DEFAULT_PREFERENCES, EMPTY_PROFILE };
 })();

@@ -106,7 +106,7 @@ function runClaude({ system, prompt, model }) {
             const msg = data.result || data.error || err || `claude exited with code ${code}`;
             return reject(new Error(/log ?in|auth|credential/i.test(msg) ? `${msg} — run "claude" in a terminal and log in with your Claude account.` : msg));
           }
-          resolve({ text: data.result ?? "", usage: data.usage || {} });
+          resolve({ text: data.result ?? "", usage: data.usage || {}, cost: data.total_cost_usd });
         });
         child.stdin.end(prompt);
       })
@@ -124,6 +124,26 @@ function flatten(messages = []) {
       : convo.map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${text(m.content)}`).join("\n\n");
   return { system, prompt };
 }
+
+// ---------- usage log ----------
+// Tokens per request plus a running total since the bridge started, so you can see what each feature costs.
+// Claude Code caches prompts, so most input shows up as cache writes/reads rather than plain input tokens.
+const totals = { requests: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, cost: 0 };
+function recordUsage(usage = {}, cost) {
+  const u = {
+    input: usage.input_tokens || 0,
+    cacheWrite: usage.cache_creation_input_tokens || 0,
+    cacheRead: usage.cache_read_input_tokens || 0,
+    output: usage.output_tokens || 0,
+    cost: Number(cost) || 0,
+  };
+  totals.requests++;
+  for (const k of ["input", "cacheWrite", "cacheRead", "output", "cost"]) totals[k] += u[k];
+  return u;
+}
+const fmtUsage = (u) =>
+  `in ${u.input + u.cacheWrite + u.cacheRead} (cache write ${u.cacheWrite}, read ${u.cacheRead}), out ${u.output}` +
+  (u.cost ? `, ~$${u.cost.toFixed(4)} API-equivalent` : "");
 
 // ---------- HTTP ----------
 function isExtensionOrigin(origin) {
@@ -149,7 +169,7 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, "http://localhost");
   if (req.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {
-    return send(res, 200, { ok: true, service: "aiapply-claude-bridge", model: DEFAULT_MODEL, running, queued: queue.length }, origin);
+    return send(res, 200, { ok: true, service: "aiapply-claude-bridge", model: DEFAULT_MODEL, running, queued: queue.length, usage: totals }, origin);
   }
 
   const auth = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -178,15 +198,21 @@ const server = http.createServer(async (req, res) => {
       const { system, prompt } = flatten(body.messages);
       const started = Date.now();
       try {
-        const { text, usage } = await runClaude({ system, prompt, model: body.model });
-        console.log(`[bridge] ${new Date().toLocaleTimeString()} ok in ${((Date.now() - started) / 1000).toFixed(1)}s (${prompt.length} chars in, ${text.length} out)`);
+        const model = body.model || DEFAULT_MODEL;
+        const { text, usage, cost } = await runClaude({ system, prompt, model });
+        const u = recordUsage(usage, cost);
+        console.log(
+          `[bridge] ${new Date().toLocaleTimeString()} ${model} ok in ${((Date.now() - started) / 1000).toFixed(1)}s — ${fmtUsage(u)}` +
+            ` | session: ${totals.requests} req, ${totals.input + totals.cacheWrite + totals.cacheRead} in, ${totals.output} out` +
+            (totals.cost ? `, ~$${totals.cost.toFixed(3)}` : "")
+        );
         send(res, 200, {
           id: "chatcmpl-" + crypto.randomUUID(),
           object: "chat.completion",
           created: Math.floor(Date.now() / 1000),
-          model: body.model || DEFAULT_MODEL,
+          model,
           choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }],
-          usage: { prompt_tokens: usage.input_tokens || 0, completion_tokens: usage.output_tokens || 0 },
+          usage: { prompt_tokens: u.input + u.cacheWrite + u.cacheRead, completion_tokens: u.output },
         }, origin);
       } catch (e) {
         console.error(`[bridge] error: ${e.message}`);

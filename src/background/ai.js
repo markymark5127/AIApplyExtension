@@ -1,11 +1,18 @@
 // Provider-agnostic LLM client + prompts. Runs in the extension service worker.
 import "../shared/defaults.js";
 
-const { DEFAULT_MODELS, DEFAULT_BASE_URLS } = globalThis.AIApplyDefaults;
+const { DEFAULT_MODELS, DEFAULT_FAST_MODELS, DEFAULT_BASE_URLS } = globalThis.AIApplyDefaults;
 
-export async function callAI(settings, { system, prompt, maxTokens = 2000, json = true }) {
+// fast: simple, high-volume work (form answers, cover letters) goes to a cheaper model.
+export function pickModel(settings, fast = false) {
   const provider = settings.provider || "anthropic";
-  const model = settings.model || DEFAULT_MODELS[provider];
+  const main = settings.model || DEFAULT_MODELS[provider];
+  return fast ? settings.fastModel || DEFAULT_FAST_MODELS[provider] || main : main;
+}
+
+export async function callAI(settings, { system, prompt, maxTokens = 2000, json = true, fast = false }) {
+  const provider = settings.provider || "anthropic";
+  const model = pickModel(settings, fast);
   if (provider === "claude-code" && !settings.apiKey) {
     throw new Error("Paste the Claude bridge token into AI Apply settings (run: node bridge/claude-bridge.mjs --token).");
   }
@@ -98,11 +105,36 @@ function jobBlock(job) {
     .join("\n");
 }
 
+// Drop empty strings, arrays and objects so the prompt carries only real information.
+export function compact(v) {
+  if (Array.isArray(v)) {
+    const a = v.map(compact).filter((x) => x !== undefined);
+    return a.length ? a : undefined;
+  }
+  if (v && typeof v === "object") {
+    const o = {};
+    for (const [k, x] of Object.entries(v)) {
+      const c = compact(x);
+      if (c !== undefined) o[k] = c;
+    }
+    return Object.keys(o).length ? o : undefined;
+  }
+  if (typeof v === "string") return v.trim() ? v.trim() : undefined;
+  return v ?? undefined;
+}
+
+function hasParsedProfile(p) {
+  return !!(p && (p.experience?.length || p.education?.length || p.skills?.length));
+}
+
 function candidateBlock({ profile, resumeText, preferences }) {
+  // The parsed profile already holds the resume; only send the raw text when parsing hasn't happened.
+  const raw = !hasParsedProfile(profile) && resumeText ? resumeText.slice(0, 15000) : "";
+  const prefs = compact(preferences);
   return [
-    `Candidate profile (JSON):\n${JSON.stringify(profile || {}, null, 1)}`,
-    resumeText ? `Original resume text:\n${resumeText.slice(0, 15000)}` : "",
-    `Candidate's own answers to common questions (use these verbatim when relevant):\n${JSON.stringify(preferences || {}, null, 1)}`,
+    `Candidate profile (JSON):\n${JSON.stringify(compact(profile) || {})}`,
+    raw ? `Resume text:\n${raw}` : "",
+    prefs ? `Candidate's own answers to common questions (use these verbatim when relevant):\n${JSON.stringify(prefs)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -138,16 +170,21 @@ Answer each application question below. Rules:
 - If you truly cannot answer and the field is not required, return "".
 
 Questions (JSON):
-${JSON.stringify(questions, null, 1)}
+${JSON.stringify(questions)}
 
 Respond as: {"answers": {"<question id>": <value>, ...}}`,
     maxTokens: 4000,
+    fast: true,
   });
   const parsed = parseJSON(out);
   return parsed.answers || parsed;
 }
 
+// The model returns only what tailoring changes (headline, summary, skill order, bullets); everything else
+// (contact info, titles, companies, dates, education) is copied from the profile, so output stays small
+// and those facts can't drift.
 export async function tailorResume(settings, ctx, job) {
+  const profile = ctx.profile || {};
   const out = await callAI(settings, {
     system:
       "You are an expert resume writer. You tailor resumes to a specific job without fabricating anything. Respond with JSON only.",
@@ -157,15 +194,37 @@ ${jobBlock(job)}
 
 Rewrite the candidate's resume so it is targeted at this job. Rules:
 - Do NOT invent employers, job titles, dates, degrees, certifications, or skills the candidate does not have.
-- You MAY rewrite the headline and summary for this role, reorder skills to put the most relevant first, reorder and rephrase bullets to emphasize relevant work, and naturally use the job's keywords where they truthfully apply.
-- Keep every job in experience (you may trim weak bullets on older roles). Aim for 1-2 pages.
-- Keep contact info identical.
+- Rewrite the headline and summary for this role, reorder skills to put the most relevant first, reorder and rephrase bullets to emphasize relevant work, and naturally use the job's keywords where they truthfully apply.
+- You may trim weak bullets on older roles. Aim for 1-2 pages.
 
-Return JSON matching exactly this schema:
-${RESUME_SCHEMA}`,
-    maxTokens: 6000,
+Return ONLY the changed parts, as JSON:
+{"headline": string, "summary": string, "skills": string[],
+ "experience": [{"i": <index of the job in the profile's experience array>, "bullets": string[]}],
+ "projects": [{"i": <index in the profile's projects array>, "bullets": string[]}]}
+Include every job in "experience". Omit "projects" if the profile has none.`,
+    maxTokens: 3000,
   });
-  return parseJSON(out);
+  return mergeTailored(profile, parseJSON(out));
+}
+
+export function mergeTailored(profile, t = {}) {
+  const withBullets = (orig = [], changes) => {
+    if (!Array.isArray(changes)) return orig;
+    const next = orig.map((x) => ({ ...x }));
+    changes.forEach((c, n) => {
+      const i = Number.isInteger(c?.i) ? c.i : n;
+      if (next[i] && Array.isArray(c?.bullets) && c.bullets.length) next[i].bullets = c.bullets;
+    });
+    return next;
+  };
+  return {
+    ...profile,
+    headline: t.headline || profile.headline,
+    summary: t.summary || profile.summary,
+    skills: Array.isArray(t.skills) && t.skills.length ? t.skills : profile.skills,
+    experience: withBullets(profile.experience, t.experience),
+    projects: withBullets(profile.projects, t.projects),
+  };
 }
 
 export async function coverLetter(settings, ctx, job) {
@@ -183,6 +242,7 @@ Write a cover letter for this job from the candidate. 250-350 words, 3-4 paragra
 Return only the letter text.`,
     maxTokens: 1500,
     json: false,
+    fast: true,
   });
   return out.trim();
 }

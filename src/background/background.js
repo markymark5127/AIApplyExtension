@@ -45,6 +45,42 @@ async function cached(kind, job, producer) {
   return value;
 }
 
+// Answers are cached per job and per question (label, type, options), so a page that re-renders or a
+// multi-page form only sends the questions that haven't been answered yet.
+function questionKey(q) {
+  return hash([q.label, q.type, JSON.stringify(q.options || [])].join("|"));
+}
+
+async function answerWithCache(state, job, questions) {
+  const key = `answers:${jobKey(job)}`;
+  const store = (await chrome.storage.session.get(key))[key] || {};
+  const out = {};
+  const missing = [];
+  for (const q of questions) {
+    const hit = store[questionKey(q)];
+    if (hit !== undefined) out[q.id] = hit;
+    else missing.push(q);
+  }
+  if (!missing.length) return out;
+  let fresh = await answerQuestions(state.settings, aiCtx(state), job, missing);
+  if (Array.isArray(fresh)) {
+    // [{id, value}] or a bare list in question order
+    fresh = Object.fromEntries(
+      fresh.map((item, i) => {
+        const obj = item && typeof item === "object" && !Array.isArray(item);
+        return [obj ? item.id ?? missing[i]?.id : missing[i]?.id, obj ? item.value ?? item.answer : item];
+      })
+    );
+  }
+  if (!fresh || typeof fresh !== "object") return out;
+  const byId = new Map(missing.map((q) => [q.id, q]));
+  for (const [id, v] of Object.entries(fresh)) {
+    if (byId.has(id) && v !== "" && v != null) store[questionKey(byId.get(id))] = v;
+  }
+  await chrome.storage.session.set({ [key]: store });
+  return { ...out, ...fresh };
+}
+
 async function logApplication(job, report) {
   if (!job?.url) return;
   const { history = [] } = await chrome.storage.local.get("history");
@@ -135,9 +171,14 @@ const handlers = {
   },
   async "ai:answerQuestions"({ job, questions }) {
     const state = await getState();
-    return answerQuestions(state.settings, aiCtx(state), job, questions);
+    return answerWithCache(state, job, questions);
   },
-  async "ai:tailorResume"({ job }) {
+  // cachedOnly: return a resume already tailored for this job (e.g. from the popup), or null; never calls the AI.
+  async "ai:tailorResume"({ job, cachedOnly }) {
+    if (cachedOnly) {
+      const key = `resume:${jobKey(job)}`;
+      return (await chrome.storage.session.get(key))[key] || null;
+    }
     const state = await getState();
     if (!state.settings.apiKey && state.settings.provider !== "openai-compatible") return state.profile;
     return cached("resume", job, () => tailorResume(state.settings, aiCtx(state), job));
@@ -183,6 +224,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.create({ id: "aiapply-fill", title: "AI Apply: fill this application", contexts: ["page", "editable"] });
   if (details.reason === "install") chrome.runtime.openOptionsPage();
+  // 1.3.0 made automatic resume tailoring opt-in; turn it off once for people upgrading from older versions.
+  if (details.reason === "update" && /^1\.[0-2]\./.test(details.previousVersion || "")) {
+    chrome.storage.local.get("settings").then(({ settings }) => {
+      if (settings?.tailorResume) chrome.storage.local.set({ settings: { ...settings, tailorResume: false } });
+    });
+  }
 });
 
 async function notifyTab(tabId, text, kind = "info") {
