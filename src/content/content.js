@@ -273,22 +273,39 @@
 
     // 1) Documents first: many ATSs parse the uploaded resume and prefill fields themselves.
     const fileFields = fields.filter((f) => f.kind === "file");
-    for (const f of fileFields) {
-      if (!canWrite(f)) continue;
-      const role = F.fileRole(f, fileFields);
+    const uploads = fileFields.map((f) => ({ f, role: F.fileRole(f, fileFields) })).filter((u) => u.role && canWrite(u.f));
+    const wantCover = settings.uploadCoverLetter && aiReady;
+    // Start writing the cover letter right away, so it isn't still being written while the page reacts
+    // to the resume upload.
+    if (wantCover && uploads.some((u) => u.role === "cover")) getCoverLetter(job).catch(() => {});
+    // A resume upload can make the site re-render the form (Rippling, Ashby), replacing the other file
+    // inputs; find the live input for a role again just before using it.
+    const liveFileInput = (u) => {
+      if (u.f.el.isConnected) return u.f.el;
+      const r = F.refresh(u.f);
+      if (r?.el?.isConnected) return r.el;
+      const again = F.collect().filter((g) => g.kind === "file");
+      return again.find((g) => F.fileRole(g, again) === u.role)?.el || null;
+    };
+    for (const u of uploads) {
+      const { role } = u;
       try {
+        let file = null;
         if (role === "resume") {
           toast(settings.tailorResume && aiReady ? "Tailoring your resume to this job…" : "Attaching your resume…", "info", true);
-          const file = await buildResumeFile(state, job, report.errors);
-          if (file) { F.setFile(f.el, file); F.highlight(f.el); report.files++; }
-        } else if (role === "cover" && settings.uploadCoverLetter && aiReady) {
+          file = await buildResumeFile(state, job, report.errors);
+        } else if (role === "cover" && wantCover) {
           toast("Writing your cover letter…", "info", true);
           const text = await getCoverLetter(job);
           const blob = globalThis.AIApplyPDF.coverLetterToPdf(text, profile);
-          F.setFile(f.el, new File([blob], docName(profile, "Cover_Letter", job), { type: "application/pdf" }));
-          F.highlight(f.el);
-          report.files++;
+          file = new File([blob], docName(profile, "Cover_Letter", job), { type: "application/pdf" });
         }
+        if (!file) continue;
+        const el = liveFileInput(u);
+        if (!el) { report.errors.push(`${role} upload: the upload box disappeared`); continue; }
+        F.setFile(el, file);
+        F.highlight(el);
+        report.files++;
       } catch (e) {
         report.errors.push(`${role} upload: ${e.message}`);
       }
