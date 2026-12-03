@@ -10,6 +10,8 @@
   // ---------- helpers ----------
   const norm = (s) =>
     String(s ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") // résumé -> resume
       .toLowerCase()
       .replace(/[’']/g, "")
       .replace(/[^a-z0-9+#]+/g, " ")
@@ -78,11 +80,15 @@
     const parts = [];
     const labelled = byIds(el.getAttribute("aria-labelledby"));
     if (labelled) parts.push(labelled);
-    if (el.labels && el.labels.length) parts.push([...el.labels].map(textOf).join(" "));
+    // A <label> may have no text of its own and point at its caption with aria-labelledby (Rippling uploads).
+    const labelText = (l) => textOf(l) || byIds(l.getAttribute("aria-labelledby")) || l.getAttribute("aria-label") || "";
+    const fromLabels = [...(el.labels || [])].map(labelText).filter(Boolean).join(" ");
+    if (fromLabels) parts.push(fromLabels);
     if (!parts.length && el.getAttribute("aria-label")) parts.push(el.getAttribute("aria-label"));
     if (!parts.length) {
       const wrap = el.closest("label");
-      if (wrap) parts.push(textOf(wrap));
+      const t = wrap && labelText(wrap);
+      if (t) parts.push(t);
     }
     if (!parts.length) {
       const t = nearbyText(el);
