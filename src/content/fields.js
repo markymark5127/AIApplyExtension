@@ -790,6 +790,12 @@
 
   function fileRole(f, allFileFields) {
     const t = norm(f.label + " " + (f.el.name || "") + " " + (f.el.id || ""));
+    // "Autofill from resume" boxes (Ashby, Greenhouse...) make the site parse the file and re-render the
+    // whole form later, wiping what we filled. Skip them when the form has its own resume field.
+    if (/autofill|auto fill|parse your resume/.test(t)) {
+      const others = allFileFields.filter((g) => g !== f && /resume|\bcv\b/.test(norm(g.label + " " + (g.el.name || "") + " " + (g.el.id || ""))));
+      if (others.length) return null;
+    }
     if (/cover/.test(t)) return "cover";
     if (/resume|\bcv\b|curriculum/.test(t)) return "resume";
     if (/transcript|portfolio|writing sample|photo|headshot|image|certificate|other|additional/.test(t)) return null;
@@ -810,6 +816,19 @@
     );
   }
 
+  // Resolve once the page has stopped changing for quietMs (or after maxMs), e.g. after an upload that the
+  // site processes and answers by re-rendering the form.
+  function waitForQuiet(quietMs = 1200, maxMs = 12000) {
+    return new Promise((resolve) => {
+      let timer;
+      const done = () => { mo.disconnect(); clearTimeout(timer); clearTimeout(cap); resolve(); };
+      const mo = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, quietMs); });
+      mo.observe(document.body || document.documentElement, { childList: true, subtree: true, characterData: true });
+      timer = setTimeout(done, quietMs);
+      const cap = setTimeout(done, maxMs);
+    });
+  }
+
   function highlight(el, ok = true) {
     let target = el;
     if (el.type === "radio") target = el.closest("fieldset,[role=radiogroup]") || el.closest("label") || el;
@@ -820,6 +839,6 @@
 
   globalThis.AIApplyFields = {
     collect, hasValue, classify, standardValue, applyStandard, applyValue, setFile, fileRole, readComboboxOptions,
-    highlight, isVisible, norm, clip, sleep, bestMatch, refresh,
+    highlight, isVisible, norm, clip, sleep, waitForQuiet, bestMatch, refresh,
   };
 })();

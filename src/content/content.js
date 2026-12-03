@@ -294,7 +294,10 @@
       }
     }
     if (report.files) {
-      await F.sleep(1800);
+      // Uploads often make the site re-render the form (resume parsing); fill only after it settles.
+      toast("Waiting for the page to process the upload…", "info", true);
+      await F.sleep(1500);
+      await F.waitForQuiet();
       fields = F.collect();
     }
 
