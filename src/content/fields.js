@@ -578,6 +578,9 @@
     if (setter) setter.call(el, value);
     else el.value = value;
     el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+    // Some comboboxes filter on keyup rather than input (SuccessFactors picklists).
+    const last = String(value).slice(-1);
+    if (last) el.dispatchEvent(new KeyboardEvent("keyup", { key: last, bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -808,6 +811,83 @@
     return allFileFields.length === 1 ? "resume" : null;
   }
 
+  // ---- upload buttons that open a pop-up instead of being a file input (SuccessFactors "Upload a Resume") ----
+  const UPLOAD_VERB = /\b(upload|attach|add|select|choose|browse)\b/;
+  const UPLOAD_ELSEWHERE = /linkedin|indeed|dropbox|google|drive|onedrive|icloud|paste|type|manually|glassdoor|seek|previous|existing|remove|delete|replace|view|download/;
+  function docRole(text) {
+    if (/cover/.test(text)) return "cover";
+    if (/resume|\bcv\b/.test(text)) return "resume";
+    return null;
+  }
+  function uploadTriggers(root = document) {
+    const found = [];
+    for (const el of root.querySelectorAll("button,a,[role=button],label,div,span")) {
+      if (el.closest(".aiapply-root") || el.querySelector("input,select,textarea") || !isVisible(el)) continue;
+      const text = norm(el.innerText || el.textContent);
+      if (!text || text.length > 40 || !UPLOAD_VERB.test(text) || UPLOAD_ELSEWHERE.test(text)) continue;
+      // "Upload a Resume", or a bare "Upload"/"Attach" whose field label names the document
+      const role = docRole(text) || (/^(upload|attach|browse|choose file|select file|add file)( a file)?$/.test(text) ? docRole(norm(nearbyText(el))) : null);
+      if (role) found.push({ el, role });
+    }
+    // Keep the innermost match (the visible text), clicks bubble up to the widget's handler.
+    return found.filter((t) => !found.some((o) => o !== t && t.el.contains(o.el)));
+  }
+
+  // Click an upload button, catch the file input it opens (never letting the OS file picker open), give it
+  // the file, then confirm the upload pop-up if it has an Upload/OK button.
+  async function uploadViaTrigger(trigger, file) {
+    const before = new Set(document.querySelectorAll("input[type=file]"));
+    let caught = null;
+    const block = (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === "file") {
+        e.preventDefault();
+        caught = e.target;
+      }
+    };
+    window.addEventListener("click", block, true);
+    try {
+      realClick(trigger);
+      let input = null;
+      for (let i = 0; i < 30 && !input; i++) {
+        await sleep(200);
+        input = caught || [...document.querySelectorAll("input[type=file]")].find((x) => !before.has(x)) || null;
+        if (!input && i === 8) {
+          // A source chooser ("From my computer" / "Dropbox" / ...): pick the computer option.
+          const opt = [...document.querySelectorAll("button,a,[role=button],[role=menuitem],li,span")].find(
+            (e) => isVisible(e) && !e.closest(".aiapply-root") && /^(upload )?(from )?(my )?(computer|device)$|^(choose|select) (a )?file$|^browse( files)?$/.test(norm(e.textContent))
+          );
+          if (opt) realClick(opt);
+        }
+      }
+      if (!input) return false;
+      setFile(input, file);
+      await sleep(800);
+      await confirmUploadDialog(input, file);
+      return true;
+    } finally {
+      window.removeEventListener("click", block, true);
+    }
+  }
+
+  async function confirmUploadDialog(input, file) {
+    if (!input.isConnected) return;
+    const dlg = input.closest('[role=dialog],[aria-modal=true],[class*="dialog" i],[class*="modal" i],[class*="popup" i]');
+    if (!dlg || !isVisible(dlg)) return;
+    const others = [...dlg.querySelectorAll("input:not([type=hidden]):not([type=file]),select,textarea")].filter(isVisible);
+    if (others.length > 3) return; // a whole form, not an upload pop-up
+    for (const t of others) {
+      if (t.tagName === "INPUT" && t.type === "text" && !t.value) typeInto(t, file.name.replace(/\.[^.]+$/, "").replace(/_/g, " "));
+    }
+    await sleep(200);
+    const btn = [...dlg.querySelectorAll("button,[role=button],input[type=submit],input[type=button]")].find(
+      (b) => isVisible(b) && /^(upload|attach|ok|done|save|confirm|continue)$/.test(norm(b.textContent || b.value))
+    );
+    if (btn) {
+      realClick(btn);
+      await sleep(1500);
+    }
+  }
+
   // The page may have re-rendered since the field was found (React/Vue forms often replace inputs after
   // other fields change). Find the live element again: same aiapply id, else same kind + label.
   function refresh(f) {
@@ -873,6 +953,6 @@
 
   globalThis.AIApplyFields = {
     collect, hasValue, classify, standardValue, applyStandard, applyValue, setFile, fileRole, readComboboxOptions,
-    highlight, isVisible, norm, clip, sleep, waitForQuiet, expandSections, bestMatch, refresh,
+    highlight, isVisible, norm, clip, sleep, waitForQuiet, expandSections, uploadTriggers, uploadViaTrigger, bestMatch, refresh,
   };
 })();

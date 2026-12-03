@@ -278,11 +278,29 @@
 
     // 1) Documents first: many ATSs parse the uploaded resume and prefill fields themselves.
     const fileFields = fields.filter((f) => f.kind === "file");
+    const presentRoles = new Set(fileFields.map((f) => F.fileRole(f, fileFields)).filter(Boolean));
     const uploads = fileFields.map((f) => ({ f, role: F.fileRole(f, fileFields) })).filter((u) => u.role && canWrite(u.f));
     const wantCover = settings.uploadCoverLetter && aiReady;
+    // Some sites have no file input until you click their upload button, which opens a pop-up (SuccessFactors).
+    const triggers = F.uploadTriggers().filter((t) => !presentRoles.has(t.role) && (t.role === "resume" || wantCover));
     // Start writing the cover letter right away, so it isn't still being written while the page reacts
     // to the resume upload.
-    if (wantCover && uploads.some((u) => u.role === "cover")) getCoverLetter(job).catch(() => {});
+    if (wantCover && (uploads.some((u) => u.role === "cover") || triggers.some((t) => t.role === "cover"))) getCoverLetter(job).catch(() => {});
+
+    async function documentFor(role) {
+      if (role === "resume") {
+        toast(settings.tailorResume && aiReady ? "Tailoring your resume to this job…" : "Attaching your resume…", "info", true);
+        return buildResumeFile(state, job, report.errors);
+      }
+      if (role === "cover" && wantCover) {
+        toast("Writing your cover letter…", "info", true);
+        const text = await getCoverLetter(job);
+        const blob = globalThis.AIApplyPDF.coverLetterToPdf(text, profile);
+        return new File([blob], docName(profile, "Cover_Letter", job), { type: "application/pdf" });
+      }
+      return null;
+    }
+
     // A resume upload can make the site re-render the form (Rippling, Ashby), replacing the other file
     // inputs; find the live input for a role again just before using it.
     const liveFileInput = (u) => {
@@ -295,22 +313,27 @@
     for (const u of uploads) {
       const { role } = u;
       try {
-        let file = null;
-        if (role === "resume") {
-          toast(settings.tailorResume && aiReady ? "Tailoring your resume to this job…" : "Attaching your resume…", "info", true);
-          file = await buildResumeFile(state, job, report.errors);
-        } else if (role === "cover" && wantCover) {
-          toast("Writing your cover letter…", "info", true);
-          const text = await getCoverLetter(job);
-          const blob = globalThis.AIApplyPDF.coverLetterToPdf(text, profile);
-          file = new File([blob], docName(profile, "Cover_Letter", job), { type: "application/pdf" });
-        }
+        const file = await documentFor(role);
         if (!file) continue;
         const el = liveFileInput(u);
         if (!el) { report.errors.push(`${role} upload: the upload box disappeared`); continue; }
         F.setFile(el, file);
         F.highlight(el);
         report.files++;
+      } catch (e) {
+        report.errors.push(`${role} upload: ${e.message}`);
+      }
+    }
+    for (const role of ["resume", "cover"]) {
+      const t = triggers.find((x) => x.role === role);
+      if (!t) continue;
+      try {
+        const file = await documentFor(role);
+        if (!file) continue;
+        // Find the button again: the resume upload may have re-rendered the page.
+        const live = t.el.isConnected ? t : F.uploadTriggers().find((x) => x.role === role);
+        if (live && (await F.uploadViaTrigger(live.el, file))) report.files++;
+        else report.errors.push(`couldn't attach your ${role === "cover" ? "cover letter" : "resume"} through the page's upload button`);
       } catch (e) {
         report.errors.push(`${role} upload: ${e.message}`);
       }
